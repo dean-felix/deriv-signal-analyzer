@@ -7,16 +7,86 @@ type RelayData = {
   upstreamTimer: ReturnType<typeof setTimeout> | null;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   heartbeat: ReturnType<typeof setInterval> | null;
-  pending: (string | ArrayBuffer | Uint8Array)[];
+  pending: string[];
   subscriptions: string[];
+  subscriptionIds: Record<string, string>;
   reconnectAttempt: number;
   messagesIn: number;
   messagesOut: number;
 };
 
+function parseRequest(raw: string): any | null {
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+function subscriptionKey(request: any): string | null {
+  if (!request || typeof request !== "object") return null;
+  if (request.ticks) return "ticks:" + String(request.ticks);
+  if (request.ticks_history) {
+    return "history:" + String(request.ticks_history) + ":" + String(request.style || "ticks") + ":" + String(request.granularity || "");
+  }
+  if (request.active_symbols) return "active_symbols:" + String(request.active_symbols);
+  return null;
+}
+
+function removeStored(client: import("bun").ServerWebSocket<RelayData>, key: string) {
+  client.data.subscriptions = client.data.subscriptions.filter(raw => subscriptionKey(parseRequest(raw)) !== key);
+  for (const [id, storedKey] of Object.entries(client.data.subscriptionIds)) {
+    if (storedKey === key) delete client.data.subscriptionIds[id];
+  }
+}
+
+function applyControlRequest(client: import("bun").ServerWebSocket<RelayData>, request: any) {
+  if (request?.forget_all != null) {
+    const kind = String(request.forget_all);
+    if (kind === "ticks") {
+      for (const raw of [...client.data.subscriptions]) {
+        const saved = parseRequest(raw);
+        if (saved?.ticks || (saved?.ticks_history && saved.style !== "candles")) {
+          const key = subscriptionKey(saved);
+          if (key) removeStored(client, key);
+        }
+      }
+    } else if (kind === "candles") {
+      for (const raw of [...client.data.subscriptions]) {
+        const saved = parseRequest(raw);
+        if (saved?.ticks_history && saved.style === "candles") {
+          const key = subscriptionKey(saved);
+          if (key) removeStored(client, key);
+        }
+      }
+    } else {
+      client.data.subscriptions = [];
+      client.data.subscriptionIds = {};
+    }
+  } else if (request?.forget != null) {
+    const key = client.data.subscriptionIds[String(request.forget)];
+    if (key) removeStored(client, key);
+    delete client.data.subscriptionIds[String(request.forget)];
+  }
+}
+
+function rememberSubscription(client: import("bun").ServerWebSocket<RelayData>, raw: string, request: any) {
+  const persistent = request?.active_symbols || request?.subscribe === 1;
+  if (!persistent) return false;
+  const key = subscriptionKey(request);
+  if (!key) return false;
+  removeStored(client, key);
+  client.data.subscriptions.push(raw);
+  if (client.data.subscriptions.length > 20) client.data.subscriptions.shift();
+  return true;
+}
+
 function attachUpstream(client: import("bun").ServerWebSocket<RelayData>) {
   if (client.readyState !== WebSocket.OPEN) return;
-  const upstream = new WebSocket(DERIV_URL);
+  let upstream: WebSocket;
+  try {
+    upstream = new WebSocket(DERIV_URL);
+  } catch (error) {
+    console.error("Could not create Deriv upstream socket:", String(error));
+    scheduleReconnect(client);
+    return;
+  }
   client.data.upstream = upstream;
   console.log("Deriv upstream connecting.");
   client.data.upstreamTimer = setTimeout(() => {
@@ -30,11 +100,11 @@ function attachUpstream(client: import("bun").ServerWebSocket<RelayData>) {
     if (client.data.upstreamTimer) clearTimeout(client.data.upstreamTimer);
     client.data.upstreamTimer = null;
     client.data.reconnectAttempt = 0;
-    console.log("Deriv upstream connected; replaying " + client.data.subscriptions.length + " requests.");
-    for (const payload of client.data.subscriptions) {
+    console.log("Deriv upstream connected; replaying " + client.data.pending.length + " queued requests and " + client.data.subscriptions.length + " active subscriptions.");
+    for (const payload of client.data.pending.splice(0)) {
       if (upstream.readyState === WebSocket.OPEN) upstream.send(payload);
     }
-    for (const payload of client.data.pending.splice(0)) {
+    for (const payload of client.data.subscriptions) {
       if (upstream.readyState === WebSocket.OPEN) upstream.send(payload);
     }
     if (client.data.heartbeat) clearInterval(client.data.heartbeat);
@@ -54,11 +124,16 @@ function attachUpstream(client: import("bun").ServerWebSocket<RelayData>) {
     client.data.messagesOut++;
     let summary = "";
     try {
-      const payload = JSON.parse(typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data as ArrayBuffer));
-      summary = payload.error
-        ? " error=" + String(payload.error.code || "") + ": " + String(payload.error.message || "")
+      const raw = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data as ArrayBuffer);
+      const payload = JSON.parse(raw);
+      const subscriptionId = payload.subscription?.id;
+      const key = subscriptionKey(payload.echo_req);
+      if (subscriptionId != null && key) client.data.subscriptionIds[String(subscriptionId)] = key;
+      const apiError = payload.error || (Array.isArray(payload.errors) ? payload.errors[0] : null);
+      summary = apiError
+        ? " error=" + String(apiError.code || "") + ": " + String(apiError.message || "")
         : " msg_type=" + String(payload.msg_type || "unknown");
-      if (client.data.messagesOut <= 12 || payload.error) {
+      if (client.data.messagesOut <= 12 || apiError) {
         console.log("Deriv upstream response #" + client.data.messagesOut + summary);
       }
     } catch {}
@@ -75,6 +150,8 @@ function attachUpstream(client: import("bun").ServerWebSocket<RelayData>) {
     client.data.upstreamTimer = null;
     if (client.data.heartbeat) clearInterval(client.data.heartbeat);
     client.data.heartbeat = null;
+    client.data.subscriptionIds = {};
+    if (client.data.upstream === upstream) client.data.upstream = null;
     scheduleReconnect(client);
   });
 
@@ -88,7 +165,7 @@ function attachUpstream(client: import("bun").ServerWebSocket<RelayData>) {
 
 function scheduleReconnect(client: import("bun").ServerWebSocket<RelayData>) {
   if (client.readyState !== WebSocket.OPEN || client.data.reconnectTimer) return;
-  const delay = Math.min(15000, 1000 * Math.pow(2, client.data.reconnectAttempt++));
+  const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(client.data.reconnectAttempt++, 5))) + Math.floor(Math.random() * 500);
   console.log("Scheduling Deriv upstream reconnect in " + delay + "ms.");
   client.data.reconnectTimer = setTimeout(() => {
     client.data.reconnectTimer = null;
@@ -107,6 +184,7 @@ Bun.serve<RelayData>({
       client.data.heartbeat = null;
       client.data.pending = [];
       client.data.subscriptions = [];
+      client.data.subscriptionIds = {};
       client.data.reconnectAttempt = 0;
       client.data.messagesIn = 0;
       client.data.messagesOut = 0;
@@ -119,29 +197,16 @@ Bun.serve<RelayData>({
       if (client.data.messagesIn <= 8 || client.data.messagesIn % 50 === 0) {
         console.log("Browser request received; count=" + client.data.messagesIn + "; payload=" + raw.slice(0, 240));
       }
-      try {
-        const request = JSON.parse(raw);
-        if (request && (request.subscribe === 1 || request.ticks_history || request.active_symbols)) {
-          const key = request.ticks ? "ticks:" + request.ticks : request.ticks_history ? "history:" + request.ticks_history + ":" + String(request.style || "ticks") + ":" + String(request.granularity || "") : request.active_symbols ? "active_symbols:" + String(request.active_symbols) : raw;
-          client.data.subscriptions = client.data.subscriptions.filter(item => {
-            try {
-              const saved = JSON.parse(item);
-              const savedKey = saved.ticks ? "ticks:" + saved.ticks : saved.ticks_history ? "history:" + saved.ticks_history + ":" + String(saved.style || "ticks") + ":" + String(saved.granularity || "") : saved.active_symbols ? "active_symbols:" + String(saved.active_symbols) : item;
-              return savedKey !== key;
-            } catch { return item !== raw; }
-          });
-          client.data.subscriptions.push(raw);
-          if (client.data.subscriptions.length > 20) client.data.subscriptions.shift();
-        }
-      } catch {}
+      const request = parseRequest(raw);
+      applyControlRequest(client, request);
+      const persistent = rememberSubscription(client, raw, request);
       const upstream = client.data.upstream;
       if (upstream?.readyState === WebSocket.OPEN) {
-        try { upstream.send(message); }
+        try { upstream.send(raw); }
         catch (error) { console.error("Deriv request forwarding failed:", String(error)); scheduleReconnect(client); }
-      } else if (upstream?.readyState === WebSocket.CONNECTING) {
-        if (client.data.pending.length < 50) client.data.pending.push(message as string | ArrayBuffer | Uint8Array);
       } else {
-        if (client.data.pending.length < 50) client.data.pending.push(message as string | ArrayBuffer | Uint8Array);
+        if (!persistent && client.data.pending.length < 50) client.data.pending.push(raw);
+        else if (!persistent) console.warn("Deriv relay queue full; dropping one queued request.");
         scheduleReconnect(client);
       }
     },
@@ -154,6 +219,7 @@ Bun.serve<RelayData>({
       if (upstream && upstream.readyState < WebSocket.CLOSING) upstream.close();
       client.data.pending.length = 0;
       client.data.subscriptions.length = 0;
+      client.data.subscriptionIds = {};
     }
   },
   fetch(request, server) {
@@ -166,7 +232,7 @@ Bun.serve<RelayData>({
       });
     }
     if (url.pathname === "/market" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      if (server.upgrade(request, { data: { upstream: null, upstreamTimer: null, reconnectTimer: null, heartbeat: null, pending: [], subscriptions: [], reconnectAttempt: 0, messagesIn: 0, messagesOut: 0 } })) return undefined;
+      if (server.upgrade(request, { data: { upstream: null, upstreamTimer: null, reconnectTimer: null, heartbeat: null, pending: [], subscriptions: [], subscriptionIds: {}, reconnectAttempt: 0, messagesIn: 0, messagesOut: 0 } })) return undefined;
       return new Response("WebSocket upgrade failed", { status: 400 });
     }
     return new Response("Not found", { status: 404 });
