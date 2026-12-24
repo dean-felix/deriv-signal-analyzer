@@ -55,7 +55,7 @@ jobs:
           if (scripts[0][1].includes("else if($('market').value!==symbol)subscribe($('market').value)")) throw new Error('Hidden chart market must not hijack the live Manual/Bot feed');
           if (!html.includes('id="builderExecution"') || !html.includes('id="botBarrierAuto"')) throw new Error('Premium Bot execution controls are missing');
           const runnerStart = scripts[0][1].indexOf('async function runPremiumBot(){');
-          const runnerEnd = scripts[0][1].indexOf("\\n$('chartAnalyze').onclick", runnerStart);
+          const runnerEnd = scripts[0][1].indexOf("$('chartAnalyze').onclick", runnerStart);
           const premiumRunner = scripts[0][1].slice(runnerStart, runnerEnd);
           if (runnerStart < 0 || runnerEnd < 0 || !premiumRunner.includes('choice=adaptivePremiumSelection()') || !premiumRunner.includes('socket=await getManualSocket(account)')) throw new Error('Premium Bot must use automatic side selection and the shared authenticated trade connection');
           if (premiumRunner.includes('WAIT · AUTO SCAN') || premiumRunner.includes('WAIT · PAYOUT FILTER')) throw new Error('Premium Bot must not use normal market-condition WAIT gates');
