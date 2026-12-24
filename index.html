@@ -145,6 +145,8 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
+// Bind scanner controls immediately so unrelated later initialization cannot leave the button inert.
+document.addEventListener('click',event=>{const id=event.target?.closest?.('#marketScannerStart,#marketScannerStop')?.id;if(id==='marketScannerStart')startMarketScanner();else if(id==='marketScannerStop')stopMarketScanner();});
 const markets=[['R_10','Volatility 10'],['R_25','Volatility 25'],['R_50','Volatility 50'],['R_75','Volatility 75'],['R_100','Volatility 100'],['1HZ10V','Volatility 10 (1s)'],['1HZ25V','Volatility 25 (1s)'],['1HZ50V','Volatility 50 (1s)'],['1HZ75V','Volatility 75 (1s)'],['1HZ100V','Volatility 100 (1s)']];
 $('market').innerHTML='<option value="">Loading non-Volatility Deriv markets…</option>';for(const id of ['manualMarket','botMarket'])$(id).innerHTML=markets.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('');$('manualMarket').value=$('botMarket').value='R_50';
 
@@ -887,7 +889,6 @@ async function runMarketScanner(){
 }
 function startMarketScanner(){if(marketScannerState.running)return;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').disabled=true;runMarketScanner()}
 function stopMarketScanner(){marketScannerState.running=false;try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStatus').textContent='STOPPED'}
-$('marketScannerStart').addEventListener('click',startMarketScanner);$('marketScannerStop').addEventListener('click',stopMarketScanner);
 
 function initializePremiumBuilder(){
  const market=$('builderMarket');market.innerHTML=markets.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');market.value=$('botMarket').value||'R_50';const execution=$('builderExecution');execution.append($('botLeft').parentElement,$('botDigitBarrierWrap'),$('botTouchBarrierWrap'));
