@@ -54,7 +54,8 @@ jobs:
           if (!scripts[0][1].includes("selectedBarrier=4")) throw new Error('Manual digit barrier must have a valid default');
           if (scripts[0][1].includes("else if($('market').value!==symbol)subscribe($('market').value)")) throw new Error('Hidden chart market must not hijack the live Manual/Bot feed');
           if (!html.includes('id="builderExecution"') || !html.includes('id="botBarrierAuto"')) throw new Error('Premium Bot execution controls are missing');
-          if (!scripts[0][1].includes('gate=adaptiveDigitSignal(ticks,1)')) throw new Error('Premium Bot AUTO mode is not connected to the adaptive scanner');
+          if (!scripts[0][1].includes('choice=adaptivePremiumSelection()') || !scripts[0][1].includes('socket=await getManualSocket(account)')) throw new Error('Premium Bot must use automatic side selection and the shared authenticated trade connection');
+          if (scripts[0][1].includes('WAIT · AUTO SCAN') || scripts[0][1].includes('WAIT · PAYOUT FILTER')) throw new Error('Premium Bot must not use normal market-condition WAIT gates');
           if (!scripts[0][1].includes("type==='DIGITDIFF'?90")) throw new Error('Differs probability baseline must be 90 percent');
           if (!scripts[0][1].includes("i+duration<split?'train':i>=split?'hold':null")) throw new Error('Bot walk-forward windows must not leak across the train/holdout split');
           const updateCall = scripts[0][1].indexOf("\nupdatePairs();\ndigits();");
