@@ -113,15 +113,6 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 <section id="bot" class="hidden"><div class="card premium-builder">
  <div class="builder-head"><b>PREMIUM BOT · STRATEGY BUILDER</b><span class="builder-tag">VISUAL WORKSPACE</span></div>
  <p class="note">Build a strategy from connected steps. Over / Under starts in AUTO mode: it scans the valid barriers and chooses the stronger side only after walk-forward validation. Other contract families let you select the side and barrier.</p>
- <div class="card" id="marketScannerPanel" style="margin:0;background:#0b1429;border-color:#345176">
-  <div class="row between"><b>VOLATILITY MARKET SCANNER</b><span class="status" id="marketScannerStatus">READY · ANALYSIS ONLY</span></div>
-  <p class="note">Compares all 10 Volatility markets against the selected contract family. This scanner does not place trades or change the Bot's selected market.</p>
-  <div class="row" style="gap:8px"><button class="primary" id="marketScannerStart" style="flex:1">SCAN ALL 10 MARKETS</button><button id="marketScannerStop" disabled style="flex:1">STOP SCAN</button></div>
-  <div class="row between" style="margin-top:10px"><span class="status">Best market for <b id="marketScannerFamily">Over / Under</b></span><strong class="signal" id="marketScannerBest">NOT SCANNED</strong></div>
-  <p class="note" id="marketScannerSummary">Run a scan to compare recent tick behaviour across all 10 markets.</p>
-  <div id="marketScannerResults" class="history" style="display:grid;gap:7px;margin-top:9px"></div>
-  <p class="note">Scores are historical market-fit estimates, not win probabilities or guaranteed trading edges. Payout and contract availability are not yet included in Stage 1.</p>
- </div>
  <div class="builder-blocks" id="builderBlocks">
   <div class="builder-block"><span class="builder-step">01 · MARKET</span><b>MARKET FEED</b><small>Choose the Deriv Volatility market and receive live ticks.</small></div>
   <div class="builder-block"><span class="builder-step">02 · CONTRACT</span><b>CONTRACT LOGIC</b><small>Choose a contract family, then select a side or let Over / Under scan automatically.</small></div>
@@ -140,6 +131,13 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
  </div>
  <div class="builder-execution" id="builderExecution"></div>
  <div class="builder-live" id="builderLivePanel"></div>
+ <div class="card" id="marketScannerPanel" style="margin:12px 0 0;background:#0b1429;border-color:#345176">
+  <div class="row between"><b>VOLATILITY MARKET SCANNER</b><span class="status" id="marketScannerStatus">READY</span></div>
+  <p class="note">Finds one historically favourable market for the selected contract. It never changes the Bot market or places trades.</p>
+  <div class="row" style="gap:8px"><button class="primary" id="marketScannerStart" style="flex:1">SCAN ALL 10 MARKETS</button><button id="marketScannerStop" type="button" disabled>STOP SCAN</button></div>
+  <div class="row between" style="margin-top:10px"><span class="status">BEST MARKET</span><strong class="signal" id="marketScannerBest">NO MARKET</strong></div>
+  <p class="note" id="marketScannerSummary">Not scanned yet.</p>
+ </div>
  <p class="note">The scanner can return NO TRADE. Historical hit rates are not guaranteed future probabilities. Premium Bot is DEMO-only during validation.</p>
 </div><div class="card hidden"><b>PREMIUM BOT</b><div class="row"><div class="field"><label>Market</label><select id="botMarket"></select></div><div class="field"><label>Duration · ticks</label><div class="stepper"><button type="button" id="botTicksDown" aria-label="Decrease bot duration">−</button><input id="botTicks" type="number" min="1" max="100" step="1" value="5" inputmode="numeric" placeholder="Enter tick count"><button type="button" id="botTicksUp" aria-label="Increase bot duration">+</button></div></div></div><div class="field"><label>Premium Bot Stake (USD)</label><div class="stepper"><button type="button" id="botStakeDown" aria-label="Decrease bot stake">−</button><input id="botStake" type="number" min="0.35" step="0.01" value="1" inputmode="decimal" placeholder="Enter bot stake"><button type="button" id="botStakeUp" aria-label="Increase bot stake">+</button></div></div><label>Bot trade types (paired)</label><select id="botContract" class="hidden"><option value="DIGITEVEN">Even</option><option value="DIGITODD">Odd</option><option value="DIGITOVER">Over</option><option value="DIGITUNDER">Under</option><option value="DIGITMATCH">Matches</option><option value="DIGITDIFF">Differs</option><option value="RUNHIGH">Only Up</option><option value="RUNLOW">Only Down</option><option value="CALL">Rise</option><option value="PUT">Fall</option><option value="ONETOUCH">Touch</option><option value="NOTOUCH">No Touch</option><option value="ASIANU">Asian Up</option><option value="ASIAND">Asian Down</option></select><div class="pairrow" id="botPairs"><button data-pair="DIGITEVEN">Even / Odd</button><button data-pair="DIGITOVER" class="active">Over / Under</button><button data-pair="DIGITMATCH">Matches / Differs</button><button data-pair="ONLYUP">Only Up / Only Down</button><button data-pair="CALL">Rise / Fall</button><button data-pair="TOUCH">Touch / No Touch</button><button data-pair="ASIAN">Asian Up / Asian Down</button></div><div class="trade-pair"><button id="botLeft" class="up chosen">Even</button><button id="botRight" class="down">Odd</button></div><div class="row"><div class="field" id="botDigitBarrierWrap"><div class="row between"><label>Digit barrier</label><button type="button" id="botBarrierAuto">USE AUTO</button></div><input id="botBarrier" type="number" min="0" max="9" step="1" value="4" inputmode="numeric" aria-label="Premium Bot barrier"><small class="step-hint" id="botBarrierHint">AUTO · scans all valid Over / Under barriers. Choose a side or enter a digit to use manual mode.</small></div><div class="field"><label>Runs</label><div class="stepper"><button type="button" id="runsDown" aria-label="Decrease number of runs">−</button><input id="runs" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"><button type="button" id="runsUp" aria-label="Increase number of runs">+</button></div></div></div><div class="field hidden" id="botTouchBarrierWrap"><label>Touch / No Touch distance from current price</label><input id="botTouchBarrier" type="number" min="0.01" step="any" value="1.00" inputmode="decimal" aria-label="Premium Bot Touch distance"><div class="trade-pair" style="margin-top:7px"><button type="button" id="botTouchPlus" class="chosen">+ ABOVE</button><button type="button" id="botTouchMinus">− BELOW</button></div><small class="step-hint">Choose the direction and distance. Premium Bot sends this as a signed relative barrier to Deriv.</small></div><div class="row between" style="margin:14px 0"><span class="status">Signal</span><strong id="signal" class="signal">READY</strong></div><p id="reason" class="note">Choose a contract family and start. Premium Bot selects the side automatically for every run.</p><button class="primary" id="analyze" style="width:100%">ANALYZE MARKET</button><div class="row" style="gap:8px;margin-top:8px"><button id="botToggle" class="primary" style="flex:1">START BOT · DEMO LOCKED</button><button id="botStop" type="button" disabled style="flex:1">STOP BOT</button></div><p class="note">Premium Bot continuously analyses live ticks, selects a side automatically, and sends each DEMO purchase immediately after Deriv returns a valid quote. It reuses the authenticated connection and restarts after settlement.</p></div></section>
 <section id="matchesPro" class="hidden"><div class="card"><div class="row between"><b>MATCHES PRO</b><span class="status" id="matchesProAccount">DEMO · STOPPED</span></div><p class="note">Scans all 10 Volatility markets using real Deriv ticks. It selects a digit on training data, validates it on unseen ticks, checks recent sequences and tick direction, then checks the live payout before any purchase.</p><div class="row between" style="margin:10px 0"><span class="status">Best validated market</span><strong id="matchesProBest" class="signal">WAIT</strong></div><p id="matchesProReason" class="note">Ready to scan real market data. Start with a DEMO account.</p><div class="row"><div class="field"><label>Stake (USD)</label><input id="matchesProStake" type="number" min="0.35" step="0.01" value="1.00" inputmode="decimal"></div><div class="field"><label>Maximum trades</label><input id="matchesProMaxTrades" type="number" min="1" max="20" step="1" value="1" inputmode="numeric"></div></div><div class="row" style="gap:8px;margin-top:10px"><button class="primary" id="matchesProStart" style="flex:1">START MATCHES PRO</button><button id="matchesProStop" disabled style="flex:1">STOP</button></div><p class="note" id="matchesProProgress">No scan running. One open contract at a time; Stop prevents new entries but cannot cancel a contract already bought.</p></div></section>
@@ -828,105 +826,67 @@ async function executeMatchesProCandidate(candidate){
 function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderRuns','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
 async 
-const marketScannerState={running:false,busy:false,socket:null,timer:null,runId:0};
-const scannerMarketNames=new Map(markets);
-function scannerFamilyName(pair){return ({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair}
-function scannerDigit(price,pip){const fixed=Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2)));return Number(fixed.replace('.','').slice(-1))}
+const marketScannerState={running:false,busy:false,socket:null,requestId:700000};
+const scannerFamilyName=pair=>({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair;
+function scannerDigit(price,pip){return Number(Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2))).replace('.','').slice(-1))}
 function scannerEvaluate(prices,pip,pair,duration){
  const clean=prices.map(Number).filter(Number.isFinite),n=clean.length;
- if(n<100)return {score:-1,choice:'INSUFFICIENT DATA',detail:'Only '+n+' ticks returned'};
- const digits=clean.map(v=>scannerDigit(v,pip)),d=digits.slice(-Math.min(1000,n));
- const rate=test=>d.filter(test).length/d.length;
- let edge=0,choice='',detail='',method='digit distribution';
+ if(n<500)return {eligible:false,reason:'Insufficient history'};
+ const digits=clean.map(v=>scannerDigit(v,pip)).slice(-1000);let best={edge:-1,choice:'',observed:0,baseline:0};
+ const rate=test=>digits.filter(test).length/digits.length,consider=(choice,observed,baseline)=>{const edge=observed-baseline;if(edge>best.edge)best={edge,choice,observed,baseline}};
  if(pair==='DIGITOVER'){
-  let best=null;
-  for(let b=0;b<=8;b++){const r=rate(x=>x>b),e=r-(9-b)/10;if(!best||e>best.edge)best={edge:e,label:'Over '+b}}
-  for(let b=1;b<=9;b++){const r=rate(x=>x<b),e=r-b/10;if(!best||e>best.edge)best={edge:e,label:'Under '+b}}
-  edge=best.edge;choice=best.label;
+  for(let b=0;b<=8;b++)consider('Over '+b,rate(x=>x>b),(9-b)/10);
+  for(let b=1;b<=9;b++)consider('Under '+b,rate(x=>x<b),b/10);
  }else if(pair==='DIGITMATCH'){
-  let best=null;
-  for(let b=0;b<=9;b++){const r=rate(x=>x===b),a=r-.1,z=(1-r)-.9;if(!best||a>best.edge)best={edge:a,label:'Matches '+b};if(z>best.edge)best={edge:z,label:'Differs '+b}}
-  edge=best.edge;choice=best.label;
- }else if(pair==='DIGITEVEN'){
-  const even=rate(x=>x%2===0),odd=1-even;edge=Math.max(even-.5,odd-.5);choice=even>=odd?'Even':'Odd';
- }else{
-  method='historical price-path outcomes';
-  const len=Math.max(1,Math.min(100,Math.round(duration||1))),total=Math.min(900,Math.max(0,clean.length-len-1));
-  if(total<50)return {score:-1,choice:'INSUFFICIENT PATHS',detail:'Not enough completed '+len+'-tick paths'};
-  let left=0,right=0,valid=0;
-  for(let i=0;i<total;i++){
-   const start=clean[i],window=clean.slice(i+1,i+len+1);if(window.length!==len)continue;
-   if(pair==='ONLYUP'){if(window.every((v,j)=>v>(j?window[j-1]:start)))left++;if(window.every((v,j)=>v<(j?window[j-1]:start)))right++}
-   else if(pair==='TOUCH'){
-    const dist=Math.abs(Number(document.getElementById('botTouchBarrier')?.value)||1),above=window.some(v=>v>=start+dist),below=window.some(v=>v<=start-dist);
-    if(above)left++;if(!above&&!below)right++;
-   }else if(pair==='ASIAN'){
-    const avg=window.reduce((a,b)=>a+b,0)/window.length;if(avg>start)left++;if(avg<start)right++;
-   }else{if(window.at(-1)>start)left++;if(window.at(-1)<start)right++}
-   valid++;
+  for(let b=0;b<=9;b++){const p=rate(x=>x===b);consider('Matches '+b,p,.1);consider('Differs '+b,1-p,.9)}
+ }else if(pair==='DIGITEVEN'){const p=rate(x=>x%2===0);consider('Even',p,.5);consider('Odd',1-p,.5)}
+ else{
+  const len=Math.max(1,Math.min(100,Math.round(duration||1))),total=Math.min(900,clean.length-len-1);
+  if(total<300)return {eligible:false,reason:'Insufficient completed paths'};
+  let up=0,down=0,valid=0;const distance=Math.abs(Number($('botTouchBarrier')?.value)||1);
+  for(let i=0;i<total;i++){const base=clean[i],w=clean.slice(i+1,i+len+1);if(w.length!==len)continue;
+   if(pair==='ONLYUP'){if(w.every((v,j)=>v>(j?w[j-1]:base)))up++;if(w.every((v,j)=>v<(j?w[j-1]:base)))down++}
+   else if(pair==='TOUCH'){if(w.some(v=>v>=base+distance))up++;if(w.some(v=>v<=base-distance))down++}
+   else if(pair==='ASIAN'){const avg=w.reduce((a,b)=>a+b,0)/w.length;if(avg>base)up++;if(avg<base)down++}
+   else{if(w.at(-1)>base)up++;if(w.at(-1)<base)down++}valid++;
   }
-  if(!valid)return {score:-1,choice:'INSUFFICIENT PATHS',detail:'No valid completed paths'};
-  const l=left/valid,r=right/valid;edge=Math.max(l-.5,r-.5);
-  choice=l>=r?(pair==='ONLYUP'?'Only Ups':pair==='TOUCH'?'Touch':pair==='ASIAN'?'Asian Up':'Rise'):(pair==='ONLYUP'?'Only Downs':pair==='TOUCH'?'No Touch':pair==='ASIAN'?'Asian Down':'Fall');
-  detail=(l*100).toFixed(1)+'% vs '+(r*100).toFixed(1)+'% observed';
+  if(valid<300)return {eligible:false,reason:'Insufficient completed paths'};
+  if(pair==='TOUCH'){const above=$('botTouchPlus')?.classList.contains('chosen');const p=above?up/valid:down/valid;consider(above?'Touch above':'Touch below',p,.5);consider('No Touch',1-p,.5)}
+  else if(pair==='ONLYUP'){consider('Only Ups',up/valid,.5);consider('Only Downs',down/valid,.5)}
+  else if(pair==='ASIAN'){consider('Asian Up',up/valid,.5);consider('Asian Down',down/valid,.5)}
+  else{consider('Rise',up/valid,.5);consider('Fall',down/valid,.5)}
  }
- const sampleFactor=Math.min(1,n/500),score=Math.max(0,Math.min(100,50+edge*100))*sampleFactor;
- return {score,choice,detail:detail||((edge*100).toFixed(1)+' percentage-point historical edge vs baseline'),method,n};
+ return best.edge>=.03?{eligible:true,...best,n}:{eligible:false,reason:'No sufficiently strong historical edge'};
 }
-function scannerRequest(socket,request,expected,timeoutMs=12000){
- return new Promise((resolve,reject)=>{
-  const id='scan-'+(++marketScannerState.runId),timer=setTimeout(()=>{cleanup();reject(new Error('Timed out waiting for '+expected))},timeoutMs);
+function scannerRequest(socket,request,expected,timeoutMs=18000){
+ return new Promise((resolve,reject)=>{const id=++marketScannerState.requestId;
+  const timer=setTimeout(()=>{cleanup();reject(new Error('Timed out waiting for '+expected))},timeoutMs);
   const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onMessage);socket.removeEventListener('close',onClose)};
-  const onClose=()=>{cleanup();reject(new Error('Scanner data connection closed'))};
-  const onMessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(String(m.req_id)!==id)return;cleanup();if(m.error)reject(new Error(m.error.message||m.error.code||'Deriv data error'));else resolve(m)};
+  const onClose=()=>{cleanup();reject(new Error('Scanner connection closed'))};
+  const onMessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(Number(m.req_id)!==id)return;cleanup();if(m.error)reject(new Error(m.error.message||m.error.code||'Deriv data error'));else resolve(m)};
   socket.addEventListener('message',onMessage);socket.addEventListener('close',onClose,{once:true});
   try{socket.send(JSON.stringify({...request,req_id:id}))}catch(error){cleanup();reject(error)}
  });
 }
-function scannerRender(rows,family){
- const results=$('marketScannerResults');results.innerHTML='';
- rows.forEach((r,i)=>{const el=document.createElement('div');el.style.cssText='padding:9px;border:1px solid #263b5e;border-radius:10px;background:#101c32';
-  const top=document.createElement('div');top.className='row between';const name=document.createElement('b');name.textContent=(i+1)+'. '+r.name;const score=document.createElement('strong');score.textContent=r.score>=0?r.score.toFixed(1)+'/100':'—';score.style.color=i===0?'#19d5a0':'#eaf2ff';top.append(name,score);
-  const info=document.createElement('div');info.className='note';info.textContent=r.choice+' · '+(r.detail||r.error||r.method||'');el.append(top,info);results.append(el);
- });
- $('marketScannerBest').textContent=rows.length&&rows[0].score>=0?rows[0].name:'NO CLEAR CANDIDATE';
- $('marketScannerSummary').textContent=rows.length?'Ranked '+rows.length+' markets for '+family+'. Last scan: '+new Date().toLocaleTimeString()+'.':'No market results yet.';
-}
 async function runMarketScanner(){
- if(marketScannerState.busy)return;
- marketScannerState.busy=true;const runId=++marketScannerState.runId;
+ if(marketScannerState.busy||!marketScannerState.running)return;
+ marketScannerState.busy=true;$('marketScannerBest').textContent='SCANNING…';
  const pair=$('builderStrategy').value||botPair,family=scannerFamilyName(pair),duration=Number($('builderDuration').value)||Number($('botTicks').value)||1;
- $('marketScannerFamily').textContent=family;$('marketScannerStatus').textContent='CONNECTING · ANALYSIS ONLY';$('marketScannerStart').disabled=true;
- let socket=null;
+ $('marketScannerStatus').textContent='CONNECTING';let socket=null,best=null,failures=0;
  try{
   socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');marketScannerState.socket=socket;
-  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Scanner connection timed out')),12000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Could not connect to Deriv public market data'))};socket.onclose=()=>{clearTimeout(timer);if(socket.readyState!==WebSocket.OPEN)reject(new Error('Deriv closed scanner connection'))}});
-  const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols');
-  const symbols=new Map((meta.active_symbols||[]).map(x=>[x.underlying_symbol||x.symbol,x]));
-  const rows=[];
-  for(const [symbol,name] of markets){
-   if(!marketScannerState.running)break;
-   $('marketScannerStatus').textContent='SCANNING '+(rows.length+1)+'/10';
-   try{
-    const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');
-    const prices=history.history?.prices||[],pip=symbols.get(symbol)?.pip||symbols.get(symbol)?.pip_size||2;
-    const result=scannerEvaluate(prices,pip,pair,duration);
-    rows.push({symbol,name,score:result.score,choice:result.choice,detail:result.detail,method:result.method});
-   }catch(error){rows.push({symbol,name,score:-1,choice:'DATA ERROR',detail:error.message,error:error.message})}
-   scannerRender([...rows].sort((a,b)=>b.score-a.score),family);
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Connection timed out')),15000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Could not connect to Deriv public market data'))};socket.onclose=()=>{clearTimeout(timer);if(socket.readyState!==WebSocket.OPEN)reject(new Error('Deriv closed the scanner connection'))}});
+  const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols'),symbols=new Map((meta.active_symbols||[]).map(x=>[x.underlying_symbol||x.symbol,x]));
+  for(let i=0;i<markets.length;i++){if(!marketScannerState.running)break;const [symbol,name]=markets[i];$('marketScannerStatus').textContent='SCANNING '+(i+1)+'/10';$('marketScannerSummary').textContent='Checking '+name+' for '+family+'…';
+   try{const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');const m=symbols.get(symbol),result=scannerEvaluate(history.history?.prices||[],m?.pip_size??m?.pip??2,pair,duration);if(result.eligible&&(!best||result.edge>best.edge))best={symbol,name,...result}}
+   catch(error){failures++}
   }
-  if(marketScannerState.running){const sorted=rows.sort((a,b)=>b.score-a.score);scannerRender(sorted,family);$('marketScannerStatus').textContent='SCAN COMPLETE · AUTO-REFRESH 60s';}
- }catch(error){$('marketScannerStatus').textContent='SCANNER ERROR';$('marketScannerSummary').textContent=error.message}
- finally{try{socket?.close()}catch{}if(marketScannerState.socket===socket)marketScannerState.socket=null;marketScannerState.busy=false;$('marketScannerStart').disabled=!marketScannerState.running;if(!marketScannerState.running)$('marketScannerStatus').textContent='STOPPED · ANALYSIS ONLY'}
+  if(marketScannerState.running){$('marketScannerBest').textContent=best?best.name:'NO MARKET';$('marketScannerSummary').textContent=best?best.choice+' · '+(best.observed*100).toFixed(1)+'% observed vs '+(best.baseline*100).toFixed(1)+'% baseline · historical estimate only':(failures===10?'Market data unavailable. No market.':'No market meets the minimum evidence threshold.');$('marketScannerStatus').textContent='SCAN COMPLETE'}
+ }catch(error){$('marketScannerBest').textContent='NO MARKET';$('marketScannerSummary').textContent=error.message;$('marketScannerStatus').textContent='SCANNER ERROR'}
+ finally{try{socket?.close()}catch{}if(marketScannerState.socket===socket)marketScannerState.socket=null;marketScannerState.busy=false;$('marketScannerStart').disabled=!marketScannerState.running;if(!marketScannerState.running)$('marketScannerStatus').textContent='STOPPED'}
 }
-function startMarketScanner(){
- if(marketScannerState.running)return;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').textContent='SCANNING…';
- runMarketScanner();marketScannerState.timer=setInterval(()=>{if(marketScannerState.running&&!marketScannerState.busy)runMarketScanner()},60000);
-}
-function stopMarketScanner(){
- marketScannerState.running=false;if(marketScannerState.timer){clearInterval(marketScannerState.timer);marketScannerState.timer=null}
- try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStatus').textContent='STOPPED · ANALYSIS ONLY';
-}
+function startMarketScanner(){if(marketScannerState.running)return;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').disabled=true;runMarketScanner()}
+function stopMarketScanner(){marketScannerState.running=false;try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStatus').textContent='STOPPED'}
 $('marketScannerStart').addEventListener('click',startMarketScanner);$('marketScannerStop').addEventListener('click',stopMarketScanner);
 
 function initializePremiumBuilder(){
