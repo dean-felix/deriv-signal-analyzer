@@ -113,6 +113,15 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 <section id="bot" class="hidden"><div class="card premium-builder">
  <div class="builder-head"><b>PREMIUM BOT · STRATEGY BUILDER</b><span class="builder-tag">VISUAL WORKSPACE</span></div>
  <p class="note">Build a strategy from connected steps. Over / Under starts in AUTO mode: it scans the valid barriers and chooses the stronger side only after walk-forward validation. Other contract families let you select the side and barrier.</p>
+ <div class="card" id="marketScannerPanel" style="margin:0;background:#0b1429;border-color:#345176">
+  <div class="row between"><b>VOLATILITY MARKET SCANNER</b><span class="status" id="marketScannerStatus">READY · ANALYSIS ONLY</span></div>
+  <p class="note">Compares all 10 Volatility markets against the selected contract family. This scanner does not place trades or change the Bot's selected market.</p>
+  <div class="row" style="gap:8px"><button class="primary" id="marketScannerStart" style="flex:1">SCAN ALL 10 MARKETS</button><button id="marketScannerStop" disabled style="flex:1">STOP SCAN</button></div>
+  <div class="row between" style="margin-top:10px"><span class="status">Best market for <b id="marketScannerFamily">Over / Under</b></span><strong class="signal" id="marketScannerBest">NOT SCANNED</strong></div>
+  <p class="note" id="marketScannerSummary">Run a scan to compare recent tick behaviour across all 10 markets.</p>
+  <div id="marketScannerResults" class="history" style="display:grid;gap:7px;margin-top:9px"></div>
+  <p class="note">Scores are historical market-fit estimates, not win probabilities or guaranteed trading edges. Payout and contract availability are not yet included in Stage 1.</p>
+ </div>
  <div class="builder-blocks" id="builderBlocks">
   <div class="builder-block"><span class="builder-step">01 · MARKET</span><b>MARKET FEED</b><small>Choose the Deriv Volatility market and receive live ticks.</small></div>
   <div class="builder-block"><span class="builder-step">02 · CONTRACT</span><b>CONTRACT LOGIC</b><small>Choose a contract family, then select a side or let Over / Under scan automatically.</small></div>
@@ -818,7 +827,109 @@ async function executeMatchesProCandidate(candidate){
 
 function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderRuns','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
-async function initializePremiumBuilder(){
+async 
+const marketScannerState={running:false,busy:false,socket:null,timer:null,runId:0};
+const scannerMarketNames=new Map(markets);
+function scannerFamilyName(pair){return ({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair}
+function scannerDigit(price,pip){const fixed=Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2)));return Number(fixed.replace('.','').slice(-1))}
+function scannerEvaluate(prices,pip,pair,duration){
+ const clean=prices.map(Number).filter(Number.isFinite),n=clean.length;
+ if(n<100)return {score:-1,choice:'INSUFFICIENT DATA',detail:'Only '+n+' ticks returned'};
+ const digits=clean.map(v=>scannerDigit(v,pip)),d=digits.slice(-Math.min(1000,n));
+ const rate=test=>d.filter(test).length/d.length;
+ let edge=0,choice='',detail='',method='digit distribution';
+ if(pair==='DIGITOVER'){
+  let best=null;
+  for(let b=0;b<=8;b++){const r=rate(x=>x>b),e=r-(9-b)/10;if(!best||e>best.edge)best={edge:e,label:'Over '+b}}
+  for(let b=1;b<=9;b++){const r=rate(x=>x<b),e=r-b/10;if(!best||e>best.edge)best={edge:e,label:'Under '+b}}
+  edge=best.edge;choice=best.label;
+ }else if(pair==='DIGITMATCH'){
+  let best=null;
+  for(let b=0;b<=9;b++){const r=rate(x=>x===b),a=r-.1,z=(1-r)-.9;if(!best||a>best.edge)best={edge:a,label:'Matches '+b};if(z>best.edge)best={edge:z,label:'Differs '+b}}
+  edge=best.edge;choice=best.label;
+ }else if(pair==='DIGITEVEN'){
+  const even=rate(x=>x%2===0),odd=1-even;edge=Math.max(even-.5,odd-.5);choice=even>=odd?'Even':'Odd';
+ }else{
+  method='historical price-path outcomes';
+  const len=Math.max(1,Math.min(100,Math.round(duration||1))),total=Math.min(900,Math.max(0,clean.length-len-1));
+  if(total<50)return {score:-1,choice:'INSUFFICIENT PATHS',detail:'Not enough completed '+len+'-tick paths'};
+  let left=0,right=0,valid=0;
+  for(let i=0;i<total;i++){
+   const start=clean[i],window=clean.slice(i+1,i+len+1);if(window.length!==len)continue;
+   if(pair==='ONLYUP'){if(window.every((v,j)=>v>(j?window[j-1]:start)))left++;if(window.every((v,j)=>v<(j?window[j-1]:start)))right++}
+   else if(pair==='TOUCH'){
+    const dist=Math.abs(Number(document.getElementById('botTouchBarrier')?.value)||1),above=window.some(v=>v>=start+dist),below=window.some(v=>v<=start-dist);
+    if(above)left++;if(!above&&!below)right++;
+   }else if(pair==='ASIAN'){
+    const avg=window.reduce((a,b)=>a+b,0)/window.length;if(avg>start)left++;if(avg<start)right++;
+   }else{if(window.at(-1)>start)left++;if(window.at(-1)<start)right++}
+   valid++;
+  }
+  if(!valid)return {score:-1,choice:'INSUFFICIENT PATHS',detail:'No valid completed paths'};
+  const l=left/valid,r=right/valid;edge=Math.max(l-.5,r-.5);
+  choice=l>=r?(pair==='ONLYUP'?'Only Ups':pair==='TOUCH'?'Touch':pair==='ASIAN'?'Asian Up':'Rise'):(pair==='ONLYUP'?'Only Downs':pair==='TOUCH'?'No Touch':pair==='ASIAN'?'Asian Down':'Fall');
+  detail=(l*100).toFixed(1)+'% vs '+(r*100).toFixed(1)+'% observed';
+ }
+ const sampleFactor=Math.min(1,n/500),score=Math.max(0,Math.min(100,50+edge*100))*sampleFactor;
+ return {score,choice,detail:detail||((edge*100).toFixed(1)+' percentage-point historical edge vs baseline'),method,n};
+}
+function scannerRequest(socket,request,expected,timeoutMs=12000){
+ return new Promise((resolve,reject)=>{
+  const id='scan-'+(++marketScannerState.runId),timer=setTimeout(()=>{cleanup();reject(new Error('Timed out waiting for '+expected))},timeoutMs);
+  const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onMessage);socket.removeEventListener('close',onClose)};
+  const onClose=()=>{cleanup();reject(new Error('Scanner data connection closed'))};
+  const onMessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(String(m.req_id)!==id)return;cleanup();if(m.error)reject(new Error(m.error.message||m.error.code||'Deriv data error'));else resolve(m)};
+  socket.addEventListener('message',onMessage);socket.addEventListener('close',onClose,{once:true});
+  try{socket.send(JSON.stringify({...request,req_id:id}))}catch(error){cleanup();reject(error)}
+ });
+}
+function scannerRender(rows,family){
+ const results=$('marketScannerResults');results.innerHTML='';
+ rows.forEach((r,i)=>{const el=document.createElement('div');el.style.cssText='padding:9px;border:1px solid #263b5e;border-radius:10px;background:#101c32';
+  const top=document.createElement('div');top.className='row between';const name=document.createElement('b');name.textContent=(i+1)+'. '+r.name;const score=document.createElement('strong');score.textContent=r.score>=0?r.score.toFixed(1)+'/100':'—';score.style.color=i===0?'#19d5a0':'#eaf2ff';top.append(name,score);
+  const info=document.createElement('div');info.className='note';info.textContent=r.choice+' · '+(r.detail||r.error||r.method||'');el.append(top,info);results.append(el);
+ });
+ $('marketScannerBest').textContent=rows.length&&rows[0].score>=0?rows[0].name:'NO CLEAR CANDIDATE';
+ $('marketScannerSummary').textContent=rows.length?'Ranked '+rows.length+' markets for '+family+'. Last scan: '+new Date().toLocaleTimeString()+'.':'No market results yet.';
+}
+async function runMarketScanner(){
+ if(marketScannerState.busy)return;
+ marketScannerState.busy=true;const runId=++marketScannerState.runId;
+ const pair=$('builderStrategy').value||botPair,family=scannerFamilyName(pair),duration=Number($('builderDuration').value)||Number($('botTicks').value)||1;
+ $('marketScannerFamily').textContent=family;$('marketScannerStatus').textContent='CONNECTING · ANALYSIS ONLY';$('marketScannerStart').disabled=true;
+ let socket=null;
+ try{
+  socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');marketScannerState.socket=socket;
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Scanner connection timed out')),12000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Could not connect to Deriv public market data'))};socket.onclose=()=>{clearTimeout(timer);if(socket.readyState!==WebSocket.OPEN)reject(new Error('Deriv closed scanner connection'))}});
+  const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols');
+  const symbols=new Map((meta.active_symbols||[]).map(x=>[x.underlying_symbol||x.symbol,x]));
+  const rows=[];
+  for(const [symbol,name] of markets){
+   if(!marketScannerState.running)break;
+   $('marketScannerStatus').textContent='SCANNING '+(rows.length+1)+'/10';
+   try{
+    const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');
+    const prices=history.history?.prices||[],pip=symbols.get(symbol)?.pip||symbols.get(symbol)?.pip_size||2;
+    const result=scannerEvaluate(prices,pip,pair,duration);
+    rows.push({symbol,name,score:result.score,choice:result.choice,detail:result.detail,method:result.method});
+   }catch(error){rows.push({symbol,name,score:-1,choice:'DATA ERROR',detail:error.message,error:error.message})}
+   scannerRender([...rows].sort((a,b)=>b.score-a.score),family);
+  }
+  if(marketScannerState.running){const sorted=rows.sort((a,b)=>b.score-a.score);scannerRender(sorted,family);$('marketScannerStatus').textContent='SCAN COMPLETE · AUTO-REFRESH 60s';}
+ }catch(error){$('marketScannerStatus').textContent='SCANNER ERROR';$('marketScannerSummary').textContent=error.message}
+ finally{try{socket?.close()}catch{}if(marketScannerState.socket===socket)marketScannerState.socket=null;marketScannerState.busy=false;$('marketScannerStart').disabled=!marketScannerState.running;if(!marketScannerState.running)$('marketScannerStatus').textContent='STOPPED · ANALYSIS ONLY'}
+}
+function startMarketScanner(){
+ if(marketScannerState.running)return;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').textContent='SCANNING…';
+ runMarketScanner();marketScannerState.timer=setInterval(()=>{if(marketScannerState.running&&!marketScannerState.busy)runMarketScanner()},60000);
+}
+function stopMarketScanner(){
+ marketScannerState.running=false;if(marketScannerState.timer){clearInterval(marketScannerState.timer);marketScannerState.timer=null}
+ try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStatus').textContent='STOPPED · ANALYSIS ONLY';
+}
+$('marketScannerStart').addEventListener('click',startMarketScanner);$('marketScannerStop').addEventListener('click',stopMarketScanner);
+
+function initializePremiumBuilder(){
  const market=$('builderMarket');market.innerHTML=markets.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');market.value=$('botMarket').value||'R_50';const execution=$('builderExecution');execution.append($('botLeft').parentElement,$('botDigitBarrierWrap'),$('botTouchBarrierWrap'));
  $('builderStrategy').value=botPair;
  let lastBuilderStrategy=$('builderStrategy').value;
