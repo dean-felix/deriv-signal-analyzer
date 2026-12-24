@@ -693,7 +693,7 @@ async function initializePremiumBuilder(){
  sync();
 }
 
-function runPremiumBot(){
+async function runPremiumBot(){
  if(botRunning){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='Stop the current Premium Bot batch before starting another.';return}
  if(manualBusy){$('signal').textContent='MANUAL ORDER IN PROGRESS';$('reason').textContent='Wait for the Manual Trader request to finish before starting Premium Bot.';return}
  if(selectedAccount!=='demo'){$('signal').textContent='DEMO ACCOUNT REQUIRED';$('reason').textContent='Premium Bot is temporarily restricted to DEMO while the adaptive signal engine is being validated. No live purchase was sent.';return}
