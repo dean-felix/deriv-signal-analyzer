@@ -14,6 +14,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Validate Railway backend TypeScript
+        run: |
+          bun build server.ts api.ts --target=bun --outdir /tmp/deriv-backend-check
       - name: Validate app files and JavaScript syntax
         run: |
           node <<'NODE'
