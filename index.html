@@ -140,7 +140,7 @@ function adaptiveDigitSignal(sourceRows,duration=1){
  }).sort((a,b)=>b.score-a.score);
  const best=ranked[0];
  if(!best||best.validationN<8||best.validationEdge<.5||best.currentEdge<.5){
-  return finish({side:'WAIT',strength:best?best.probability*100:0,reason:'No barrier has shown a repeatable advantage under similar tick movement. Best candidate '+(best?best.side+' '+best.barrier:'—')+' · current uplift '+(best?best.currentEdge.toFixed(1):'0.0')+' pp · walk-forward uplift '+(best?best.validationEdge.toFixed(1):'0.0')+' pp. No trade.'};
+  return finish({side:'WAIT',strength:best?best.probability*100:0,reason:'No barrier has shown a repeatable advantage under similar tick movement. Best candidate '+(best?best.side+' '+best.barrier:'—')+' · current uplift '+(best?best.currentEdge.toFixed(1):'0.0')+' pp · walk-forward uplift '+(best?best.validationEdge.toFixed(1):'0.0')+' pp. No trade.'});
  }
  return finish({...best,side:(best.side==='OVER'?'Over ':'Under ')+best.barrier,contractType:best.type,strength:best.probability*100,reason:'Adaptive scan tested all valid Over/Under barriers using price momentum, acceleration, volatility, digit movement and similar historical tick states. '+best.side+' '+best.barrier+' estimated '+(best.probability*100).toFixed(1)+'% across '+currentNeighbors.length+' nearest historical states; walk-forward validation '+best.holdoutRate.toFixed(1)+'% across '+best.validationN+' qualifying cases. Current uplift '+best.currentEdge.toFixed(1)+' pp. Live payout still needs to pass.'});
 }
