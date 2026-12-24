@@ -236,7 +236,7 @@ function premiumBotPrediction(type,barrier){
  const pairWindows=evaluate=>{
   const counts={all:{left:0,right:0,total:0},train:{left:0,right:0,total:0},hold:{left:0,right:0,total:0},recent:{left:0,right:0,total:0}};
   for(let i=0;i+duration<n;i++){
-   const outcome=evaluate(i),sets=['all',i<split?'train':'hold',i>=Math.max(0,n-55-duration)?'recent':null].filter(Boolean);
+   const outcome=evaluate(i),sets=['all',i+duration<split?'train':i>=split?'hold':null,i>=Math.max(0,n-55-duration)?'recent':null].filter(Boolean);
    for(const set of sets){const row=counts[set];row.total++;if(outcome===1)row.left++;else if(outcome===-1)row.right++;}
   }
   const result={};for(const key of Object.keys(counts)){const x=counts[key];result[key]={left:summarize(x.left,x.total),right:summarize(x.right,x.total)}}
@@ -271,7 +271,7 @@ function premiumBotPrediction(type,barrier){
  if(['DIGITMATCH','DIGITDIFF','DIGITOVER','DIGITUNDER'].includes(type)){
   const b=Number(barrier);if(!Number.isInteger(b)||b<0||b>9)return {side:'WAIT',strength:0,reason:'Choose a valid digit barrier from 0 to 9.'};
   const selectedDigit=digitsList.at(-1),lastMove=Math.sign(prices.at(-1)-prices.at(-2));
-  const isMatch=type==='DIGITMATCH'||type==='DIGITDIFF',isOver=type==='DIGITOVER'||type==='DIGITUNDER';
+  
   const win=(d)=>type==='DIGITMATCH'?d===b:type==='DIGITDIFF'?d!==b:type==='DIGITOVER'?d>b:d<b;
   const trainEnd=150,train=digitsList.slice(0,trainEnd),hold=digitsList.slice(trainEnd);
   const rateFor=(arr)=>summarize(arr.filter(win).length,arr.length);
@@ -339,7 +339,7 @@ function setBarrier(d){if(!Number.isInteger(d)||d<0||d>9)return;selectedBarrier=
 function updatePairs(){const b=botNamesFor(botPair);$('botLeft').textContent=b[0];$('botRight').textContent=b[1];$('botLeft').classList.toggle('chosen',botSide===0);$('botRight').classList.toggle('chosen',botSide===1);$('contract').value=pairType(manualPair,manualSide)||'DIGITOVER';$('botContract').value=pairType(botPair,botSide)||'DIGITOVER';const labels=({DIGITOVER:['OVER','UNDER'],DIGITMATCH:['MATCHES','DIFFERS'],DIGITEVEN:['EVEN','ODD'],CALL:['RISE','FALL'],ONLYUP:['ONLY UPS','ONLY DOWNS'],TOUCH:['TOUCH','NO TOUCH'],ASIAN:['ASIAN UP','ASIAN DOWN']})[manualPair]||['BUY','SELL'];$('manualOver').textContent=labels[0];$('manualUnder').textContent=labels[1];$('manualTypeSelect').value=manualPair;$('manualDigitsPanel').classList.toggle('hidden',!['DIGITOVER','DIGITMATCH','DIGITEVEN'].includes(manualPair));$('manualTouchBarrierWrap').classList.toggle('hidden',manualPair!=='TOUCH');$('manualDigitHint').textContent=['DIGITOVER','DIGITMATCH'].includes(manualPair)?'Latest tick follows the pointer. Tap a digit to set your barrier.':'Live last-digit distribution. No barrier is needed for Even / Odd.';renderDigits();normalizeManualDuration();updateBotBarrierVisibility()}
 function autoSelectBotBarrier(){if(botPair==='TOUCH')return null;const b=Number($('botBarrier').value);$('botBarrierHint').textContent='MANUAL · fixed barrier '+b+'. It will not move unless you change it.';return Number.isInteger(b)&&b>=0&&b<=9?b:null}
 function refreshSignals(){/* Live ticks update the market tape only. Signal snapshots refresh on explicit analysis or setting changes. */}
-function analyze(){const m=$('botMarket').value;if(!live||symbol!==m){if(live&&symbol!==m)subscribe(m);$('signal').textContent='WAIT · LOADING SELECTED MARKET';$('reason').textContent='Loading up to 1,000 real ticks for '+m+'. Current usable ticks: '+ticks.length+'/1,000.';return}if(ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='Need at least 320 real ticks for validation. Currently '+ticks.length+'.';return}const t=pairType(botPair,botSide),b=botPair==='TOUCH'?botTouchOffset():Number($('botBarrier').value);if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(t)&&(!Number.isInteger(b)||b<0||b>9)){$('signal').textContent='WAIT · SET BARRIER';$('reason').textContent='Choose a digit barrier from 0 to 9. It remains fixed until you change it.';return}const r=premiumBotPrediction(t,b);$('signal').textContent=r.side;$('reason').textContent=r.reason+' · estimated '+r.strength.toFixed(1)+'% · snapshot of '+Math.min(ticks.length,1000)+' ticks. Press ANALYZE MARKET for a fresh inspection.'}
+function analyze(){const m=$('botMarket').value;if(!live||symbol!==m){if(live&&symbol!==m)subscribe(m);$('signal').textContent='WAIT · LOADING SELECTED MARKET';$('reason').textContent='Loading up to 1,000 real ticks for '+m+'. Current usable ticks: '+ticks.length+'/1,000.';return}if(ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='Need at least 320 real ticks for validation. Currently '+ticks.length+'.';return}const t=pairType(botPair,botSide),b=botPair==='TOUCH'?botTouchOffset():Number($('botBarrier').value);if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(t)&&(!Number.isInteger(b)||b<0||b>9)){$('signal').textContent='WAIT · SET BARRIER';$('reason').textContent='Choose a digit barrier from 0 to 9. It remains fixed until you change it.';return}const r=premiumBotPrediction(t,b);$('signal').textContent=r.side;$('reason').textContent=r.reason+' · historical holdout rate '+r.strength.toFixed(1)+'% · snapshot of '+Math.min(ticks.length,1000)+' ticks. Press ANALYZE MARKET for a fresh inspection.'}
 function updateManualBuyButtons(){}
 function manualTouchOffset(){const distance=Math.abs(Number($('manualTouchBarrier').value));if(!Number.isFinite(distance)||distance<=0)throw new Error('Enter a Touch / No Touch distance greater than zero.');return (manualTouchDirection>0?'+':'-')+distance.toFixed(Math.min(8,Math.max(2,pipSize)));}
 function updateManualSignal(){$('manualSignal').textContent='MANUAL MODE · Signal Analyzer is disabled here. Your selected contract is sent when you press one of the two trade buttons.'}
@@ -708,7 +708,7 @@ async function initializePremiumBuilder(){
 async function runPremiumBot(){
  if(botRunning){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='Stop the current Premium Bot batch before starting another.';return}
  if(manualBusy){$('signal').textContent='MANUAL ORDER IN PROGRESS';$('reason').textContent='Wait for the Manual Trader request to finish before starting Premium Bot.';return}
- if(selectedAccount!=='demo'){$('signal').textContent='DEMO ACCOUNT REQUIRED';$('reason').textContent='Premium Bot is temporarily restricted to DEMO while the adaptive signal engine is being validated. No live purchase was sent.';return}
+ if(selectedAccount!=='demo'){$('signal').textContent='DEMO ACCOUNT REQUIRED';$('reason').textContent='Premium Bot is temporarily restricted to DEMO while the signal engine is being validated. No live purchase was sent.';return}
  if(!derivSession){$('signal').textContent='CONNECT DERIV ACCOUNT';$('reason').textContent='Connect your Deriv account first using Switch → Connect Deriv account.';return}
  const account=selectedDerivAccount();
  
