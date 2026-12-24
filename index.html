@@ -43,6 +43,20 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 .builder-live .row{align-items:center}
 .builder-tag{font-size:10px;font-weight:900;letter-spacing:.08em;color:#72dcb9}
 @media(min-width:650px){.builder-blocks{display:grid;grid-template-columns:1fr 1fr}.builder-block:after{display:none}.builder-controls{grid-template-columns:repeat(4,1fr)}}
+
+.manual-digits-panel{margin:10px 0 14px;padding:10px 8px 7px;border:1px solid #314766;border-radius:14px;background:#0b1429}
+.manual-digits-panel>.row{padding:0 4px}
+.manual-digits-panel .digits{margin:10px auto 5px;max-width:390px;gap:9px}
+.manual-digits-panel #digitTicker{max-width:390px;margin:0 auto}
+.manual-digits-panel .step-hint{text-align:center;display:block;margin:6px 0 0}
+.manual-settings{display:grid;gap:10px;margin-top:8px}
+.manual-settings>.row{align-items:start}
+.manual-settings .field{min-width:0}
+.manual-direct{margin:14px 0 8px}
+.manual-direct button{min-height:78px;font-size:19px}
+.barrier-readout{color:var(--y);font-size:13px}
+@media(max-width:600px){.manual-digits-panel{padding:8px 6px 6px;margin:8px 0 11px}.manual-digits-panel .digits{gap:6px;margin:8px auto 4px}.manual-direct button{min-height:70px;font-size:17px}.manual-settings{gap:8px}}
+
 </style></head><body><header><div class="top"><b class="brand">DERIV TRADE DESK</b><span class="wallet" id="wallet">Live feed</span><button id="deposit" class="primary" type="button">Deposit</button><button id="connect">Feed</button></div><p class="status"><i class="dot" id="dot"></i><span id="status">Connecting to Deriv public feed…</span></p><div id="feedGuard" class="feed-guard" role="alert" hidden><b>LIVE FEED INTERRUPTED</b><span id="feedGuardText">Waiting for fresh Deriv ticks.</span><button id="feedReconnect" type="button">RECONNECT</button></div><div class="account-strip"><span class="account-kind" id="accountLabel">DEMO</span><span class="account-balance">Balance: <b id="accountBalance">USD —</b></span><button id="accountMenuBtn" type="button">Switch ▾</button></div><div id="accountMenu" class="account-menu hidden"><button type="button" id="connectAccount">Connect Deriv account</button><button type="button" data-account="demo">Demo account</button><button type="button" data-account="live">Live account</button></div></header><main>
 
 <section id="charts"><div class="card"><div class="row between"><b>LIVE DERIV CHART</b><span class="status" id="feed">Waiting</span></div><div class="row"><div class="field"><label>Market</label><select id="market"></select></div><div class="field"><label>Timeframe</label><select id="tf"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="14400">4 hours</option><option value="86400">1 day</option></select></div></div><div class="row between" style="margin:12px 0"><span class="status">Latest price</span><strong class="price" id="price">—</strong></div><div class="toolrow"><button id="toolEntry">ENTRY LINE</button><button id="toolSL">STOP LOSS</button><button id="toolTP">TAKE PROFIT</button><button id="toolStart" class="primary">START</button></div><div class="chart-duration-row"><div class="field"><label>Chart Bot duration · auto ticks</label><input id="chartTicks" type="number" min="1" max="5" step="1" value="1" readonly aria-label="Automatically selected chart bot duration"></div><small class="step-hint" id="chartTicksHint">AUTO · duration is selected from the candle trend. Manual Trader and Premium Bot stay separate.</small></div><canvas id="chart" width="900" height="420" aria-label="Live Deriv candlestick chart"></canvas><p class="chart-level" id="chartToolStatus">Chart tools idle. Start to place and drag entry, stop-loss and take-profit levels.</p><div class="field"><label>Chart Bot Stake (USD)</label><input id="chartBotStake" type="number" min="0.35" step="0.01" value="1.00" inputmode="decimal"></div><button id="chartAnalyze" class="primary" style="width:100%;margin:8px 0">ANALYZE ALL TIMEFRAMES</button><div class="actions"><button class="buy" id="buy">BUY RISE</button><button class="sell" id="sell">SELL FALL</button><button class="bot" id="startBot">START CHART BOT</button></div><div class="row" style="gap:8px"><button id="stopChartBot" type="button" disabled style="flex:1">STOP CHART BOT</button><strong id="chartBotSignal" class="signal" style="flex:2;text-align:right">WAIT · candle data</strong></div><p class="note" id="chartBotReason">Chart Bot uses multi-timeframe technical analysis and Deriv Rise/Fall options contracts. The strategy score is not a win probability; this is not an MT5 CFD position. Premium Bot and Manual Trader remain separate.</p></div></section>
@@ -797,17 +811,4 @@ connect();
 try{initializePremiumBuilder()}catch(error){console.error('Premium builder initialization failed:',error);$('reason').textContent='Premium Bot setup error: '+(error?.message||String(error))+' · Public market feed is still connecting independently.'}
 })();
 </script></body></html>
-<style>
-.manual-digits-panel{margin:10px 0 14px;padding:10px 8px 7px;border:1px solid #314766;border-radius:14px;background:#0b1429}
-.manual-digits-panel>.row{padding:0 4px}
-.manual-digits-panel .digits{margin:10px auto 5px;max-width:390px;gap:9px}
-.manual-digits-panel #digitTicker{max-width:390px;margin:0 auto}
-.manual-digits-panel .step-hint{text-align:center;display:block;margin:6px 0 0}
-.manual-settings{display:grid;gap:10px;margin-top:8px}
-.manual-settings>.row{align-items:start}
-.manual-settings .field{min-width:0}
-.manual-direct{margin:14px 0 8px}
-.manual-direct button{min-height:78px;font-size:19px}
-.barrier-readout{color:var(--y);font-size:13px}
-@media(max-width:600px){.manual-digits-panel{padding:8px 6px 6px;margin:8px 0 11px}.manual-digits-panel .digits{gap:6px;margin:8px auto 4px}.manual-direct button{min-height:70px;font-size:17px}.manual-settings{gap:8px}}
-</style>
+
