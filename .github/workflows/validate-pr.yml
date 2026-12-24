@@ -42,10 +42,10 @@ jobs:
           if (!js.includes('gate=adaptiveDigitSignal(ticks,1)')) throw new Error('Premium Bot AUTO mode is not connected to the adaptive scanner');
           if (!js.includes("type==='DIGITDIFF'?90")) throw new Error('Differs probability baseline must be 90 percent');
           if (!js.includes("i+duration<split?'train':i>=split?'hold':null")) throw new Error('Bot walk-forward windows must not leak across the train/holdout split');
-          const updateCall = js.indexOf("\\nupdatePairs();\\ndigits();");
+          const updateCall = js.indexOf("\nupdatePairs();\ndigits();");
           const botMode = js.indexOf("botBarrierMode='auto'");
           if (botMode < 0 || updateCall < 0 || botMode > updateCall) throw new Error('Bot state must initialize before the first Manual/Bot UI update');
-          const digitCells = [...manual.matchAll(/data-digit="\\d+"/g)];
+          const digitCells = [...manual.matchAll(/data-digit="\d+"/g)];
           if (digitCells.length !== 10) throw new Error('Manual screen must contain all ten static digit circles');
           if (!(manual.indexOf('id="digits"') < manual.indexOf('id="digitTicker"'))) throw new Error('Live ticker must remain below the digit circles');
           if (!manual.includes('data-digit="4" class="digit selected-barrier"') && !manual.includes('class="digit selected-barrier" data-digit="4"')) throw new Error('Default barrier 4 must be highlighted on its digit circle');
