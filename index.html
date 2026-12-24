@@ -146,7 +146,7 @@ function adaptiveDigitSignal(sourceRows,duration=1){
 }
 
 function premiumBotPrediction(type,barrier){
- const rows=ticks.slice(-200).filter(t=>Number.isFinite(Number(t.quote)));
+ const rows=ticks.slice(-1000).filter(t=>Number.isFinite(Number(t.quote)));
  const prices=rows.map(t=>Number(t.quote)),digitsList=rows.map(getDigit),n=prices.length;
  const duration=Math.max(1,Math.round(Number($('botTicks').value)||1));
  if(n<320)return {side:'WAIT',strength:0,reason:'Collecting real market history ('+n+'/320 ticks required for adaptive validation).'};
@@ -636,7 +636,7 @@ async function runPremiumBot(){
  
  if(!account){$('signal').textContent=selectedAccount.toUpperCase()+' ACCOUNT NOT FOUND';$('reason').textContent='No '+selectedAccount+' account is available in this Deriv login. Connect the correct account first.';return}
  const market=$('botMarket').value;
- if(!live||symbol!==market||ticks.length<200){if(symbol!==market)subscribe(market);$('signal').textContent='WAITING FOR MARKET DATA';$('reason').textContent='Wait until '+market+' has at least 200 live Deriv ticks loaded.';return}
+ if(!live||symbol!==market||ticks.length<320){if(symbol!==market)subscribe(market);$('signal').textContent='WAITING FOR MARKET DATA';$('reason').textContent='Wait until '+market+' has at least 320 live Deriv ticks loaded for adaptive validation.';return}
  const runs=Number($('runs').value),stake=Number($('botStake').value);normalizeBotDuration();let duration=Number($('botTicks').value);autoSelectBotBarrier();let contract=pairType(botPair,botSide);const isDigitContract=['DIGITEVEN','DIGITODD','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract),minDuration=(contract==='RUNHIGH'||contract==='RUNLOW')?2:1;if(isDigitContract){duration=1;$('botTicks').value='1';}const touchBarrier=botPair==='TOUCH'?botTouchOffset():'',barrier=botPair==='TOUCH'?Number(touchBarrier):Number($('botBarrier').value),batchId='bot-'+Date.now().toString(36);
  if(!Number.isSafeInteger(duration)||duration<minDuration||duration>100){$('signal').textContent='INVALID DURATION';$('reason').textContent='Enter a whole-number duration from '+minDuration+' to 100 ticks for this trade type.';return}
  if(!Number.isInteger(runs)||runs<1||runs>100){$('signal').textContent='INVALID RUN COUNT';$('reason').textContent='Number of runs must be between 1 and 100.';return}
@@ -654,7 +654,7 @@ async function runPremiumBot(){
    try{
     let proposal=null,ask=NaN,payout=NaN;
     while(!botStopRequested){
-     if(!live||symbol!==market||ticks.length<200){$('signal').textContent='WAIT';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for '+market+' live data (200 ticks required).';await new Promise(resolve=>setTimeout(resolve,800));continue}
+     if(!live||symbol!==market||ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for '+market+' live data (320 ticks required for adaptive validation).';await new Promise(resolve=>setTimeout(resolve,800));continue}
      const gate=premiumBotPrediction(contract,botActiveConfig.barrier);
      if(gate.side==='WAIT'){$('signal').textContent='WAIT';$('reason').textContent='No reliable edge yet. Both outcomes and current market conditions are being checked. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
      $('signal').textContent='ENTRY CONDITIONS MET';
