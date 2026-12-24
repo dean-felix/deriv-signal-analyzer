@@ -691,7 +691,7 @@ async function runPremiumBot(){
     let proposal=null,ask=NaN,payout=NaN;
     while(!botStopRequested){
      if(!live||symbol!==market||ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for '+market+' live data (320 ticks required for adaptive validation).';await new Promise(resolve=>setTimeout(resolve,800));continue}
-     const gate=premiumBotPrediction(contract,botActiveConfig.barrier);     const gate=premiumBotPrediction(contract,botActiveConfig.barrier);
+     const gate=premiumBotPrediction(contract,botActiveConfig.barrier);
      if(gate.side==='WAIT'){$('signal').textContent='WAIT';$('reason').textContent=gate.reason||'No reliable edge yet. Both outcomes and current market conditions are being checked. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
      $('signal').textContent='ENTRY CONDITIONS MET';
      $('reason').textContent='A setup passed the historical and live filters. Checking a fresh Deriv quote and payout before any purchase.';
