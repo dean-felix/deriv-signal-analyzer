@@ -787,7 +787,7 @@ async function runPremiumBot(){
      await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Secure Deriv connection timed out.')),15000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Secure Deriv WebSocket connection failed.'))};socket.onclose=()=>{clearTimeout(timer);reject(new Error('Deriv closed the authenticated connection.'))}});
      if(botStopRequested)break;
      $('signal').textContent='RUN '+run+'/'+runs+' · CHECKING CONTRACT';$('reason').textContent='Checking that '+contract+' is available on '+market+'.';
-     const contractInfo=await socketMessage(socket,{contracts_for:market},'contracts_for');const contractSpecs=contractInfo.contracts_for?.available||[];const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);if(contractSpecs.length&&!selectedSpec)throw new Error(contract+' is not available on '+market+'.');const serverMin=parseTickLimit(selectedSpec?.min_contract_duration)||1,serverMax=parseTickLimit(selectedSpec?.max_contract_duration)||100;duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));$('botTicks').value=String(duration);
+     const contractInfo=await socketMessage(socket,{contracts_for:market},'contracts_for');const contractSpecs=contractInfo.contracts_for?.available||[];const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');const serverMin=parseTickLimit(selectedSpec?.min_contract_duration)||1,serverMax=parseTickLimit(selectedSpec?.max_contract_duration)||100;duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));$('botTicks').value=String(duration);
      const proposalRequest={proposal:1,amount:stake,basis:'stake',contract_type:contract,currency:account.currency||'USD',duration,duration_unit:'t',underlying_symbol:market};
      if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(botActiveConfig.barrier);else if(contract==='ONETOUCH'||contract==='NOTOUCH'){const latest=ticks.at(-1)?.quote,target=latest+Number(touchBarrier);if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');proposalRequest.barrier=touchBarrier}
      $('signal').textContent='RUN '+run+'/'+runs+' · REQUESTING QUOTE';$('reason').textContent='Sending a live '+contract+' quote request to Deriv for '+market+'. No purchase has been sent.';
@@ -795,7 +795,7 @@ async function runPremiumBot(){
      proposal=quoteMessage.proposal;
      if(!proposal||!proposal.id)throw new Error('Deriv did not return a valid proposal.');
      ask=Number(proposal.ask_price);payout=Number(proposal.payout);
-     if(!Number.isFinite(ask)||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
+     if(!Number.isFinite(ask)||ask<=0||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
      if(Number.isFinite(gate.holdoutRate)){
       const breakEven=ask/payout*100,estimated=gate.holdoutRate,attemptedEpoch=ticks.at(-1)?.epoch;
       if(estimated<breakEven+3){
