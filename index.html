@@ -721,8 +721,13 @@ function runPremiumBot(){
     let proposal=null,ask=NaN,payout=NaN;
     while(!botStopRequested){
      if(!live||symbol!==market||ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for '+market+' live data (320 ticks required for adaptive validation).';await new Promise(resolve=>setTimeout(resolve,800));continue}
+     if(botPair==='DIGITOVER'&&botBarrierMode==='auto'){
+      const adaptive=adaptiveDigitSignal(ticks,1);
+      if(!adaptive.contractType){$('signal').textContent='NO TRADE';$('reason').textContent=adaptive.reason+' No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
+      contract=adaptive.contractType;botActiveConfig.barrier=adaptive.barrier;botSide=contract==='DIGITOVER'?0:1;side=$('bot'+(botSide===0?'Left':'Right')).textContent;botActiveConfig.side=side;$('botBarrier').value=String(adaptive.barrier);updatePairs();
+     }
      const gate=premiumBotPrediction(contract,botActiveConfig.barrier);
-     if(gate.side==='WAIT'){$('signal').textContent='WAIT';$('reason').textContent='No reliable edge yet. Both outcomes and current market conditions are being checked. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
+     if(gate.side==='WAIT'){$('signal').textContent='WAIT';$('reason').textContent=gate.reason||'No reliable edge yet. Both outcomes and current market conditions are being checked. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
      $('signal').textContent='ENTRY CONDITIONS MET';
      $('reason').textContent='A setup passed the historical and live filters. Checking a fresh Deriv quote and payout before any purchase.';
      $('signal').textContent='RUN '+run+'/'+runs+' · AUTHORIZING';$('reason').textContent='The signal passed. Requesting secure authorization for '+market+' '+contract+'.';
@@ -738,7 +743,7 @@ function runPremiumBot(){
      $('signal').textContent='RUN '+run+'/'+runs+' · CHECKING CONTRACT';$('reason').textContent='Checking that '+contract+' is available on '+market+'.';
      const contractInfo=await socketMessage(socket,{contracts_for:market},'contracts_for');const contractSpecs=contractInfo.contracts_for?.available||[];const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);if(contractSpecs.length&&!selectedSpec)throw new Error(contract+' is not available on '+market+'.');const serverMin=parseTickLimit(selectedSpec?.min_contract_duration)||1,serverMax=parseTickLimit(selectedSpec?.max_contract_duration)||100;duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));$('botTicks').value=String(duration);
      const proposalRequest={proposal:1,amount:stake,basis:'stake',contract_type:contract,currency:account.currency||'USD',duration,duration_unit:'t',underlying_symbol:market};
-     if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(barrier);else if(contract==='ONETOUCH'||contract==='NOTOUCH'){const latest=ticks.at(-1)?.quote,target=latest+Number(touchBarrier);if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');proposalRequest.barrier=touchBarrier}
+     if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(botActiveConfig.barrier);else if(contract==='ONETOUCH'||contract==='NOTOUCH'){const latest=ticks.at(-1)?.quote,target=latest+Number(touchBarrier);if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');proposalRequest.barrier=touchBarrier}
      $('signal').textContent='RUN '+run+'/'+runs+' · REQUESTING QUOTE';$('reason').textContent='Sending a live '+contract+' quote request to Deriv for '+market+'. No purchase has been sent.';
      const quoteMessage=await socketMessage(socket,proposalRequest,'proposal');
      proposal=quoteMessage.proposal;
@@ -774,7 +779,7 @@ function runPremiumBot(){
     const bought=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');
     const contractId=bought.buy?.contract_id;
     if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check the demo account before retrying.');
-    addBotTradeHistory({contractId:String(contractId),batchId,run,totalRuns:runs,account:account.account_id,accountMode:selectedAccount.toUpperCase(),market,side,contract,barrier:['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract)?barrier:(contract==='ONETOUCH'||contract==='NOTOUCH'?touchBarrier:null),stake,currency:account.currency||'USD',duration,status:'open',profit:null,buyPrice:Number(bought.buy.buy_price??ask),payout,createdAt:new Date().toISOString()});
+    addBotTradeHistory({contractId:String(contractId),batchId,run,totalRuns:runs,account:account.account_id,accountMode:selectedAccount.toUpperCase(),market,side,contract,barrier:['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract)?botActiveConfig.barrier:(contract==='ONETOUCH'||contract==='NOTOUCH'?touchBarrier:null),stake,currency:account.currency||'USD',duration,status:'open',profit:null,buyPrice:Number(bought.buy.buy_price??ask),payout,createdAt:new Date().toISOString()});
     $('signal').textContent='RUN '+run+'/'+runs+' · TRADE OPEN';
     const settlementPromise=new Promise(resolve=>{
      const timer=setTimeout(()=>{cleanup();resolve(null)},120000);
