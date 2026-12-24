@@ -122,7 +122,7 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
   <div class="builder-block"><span class="builder-step">06 · RESTART CONDITION</span><b>AUTOMATIC RESTART</b><small>After settlement, the Bot immediately analyses the next run. Stop prevents new purchases.</small></div>
  </div>
  <div class="builder-controls" id="builderControls">
-  <div class="field"><label>Market</label><select id="builderMarket"></select></div>
+  <div class="field"><label>Market</label><select id="builderMarket"><option value="R_10">Volatility 10</option><option value="R_25">Volatility 25</option><option value="R_50" selected>Volatility 50</option><option value="R_75">Volatility 75</option><option value="R_100">Volatility 100</option><option value="1HZ10V">Volatility 10 (1s)</option><option value="1HZ25V">Volatility 25 (1s)</option><option value="1HZ50V">Volatility 50 (1s)</option><option value="1HZ75V">Volatility 75 (1s)</option><option value="1HZ100V">Volatility 100 (1s)</option></select></div>
   <div class="field"><label>Strategy</label><select id="builderStrategy"><option value="DIGITOVER">Adaptive Over / Under · AUTO</option><option value="DIGITEVEN">Even / Odd</option><option value="DIGITMATCH">Matches / Differs</option><option value="CALL">Rise / Fall</option><option value="ONLYUP">Only Up / Only Down</option><option value="TOUCH">Touch / No Touch</option><option value="ASIAN">Asian Up / Down</option></select></div>
   <div class="field"><label>Stake (USD)</label><input id="builderStake" type="number" min="0.35" step="0.01" value="1.00" inputmode="decimal"></div>
   <div class="field"><label>Duration (ticks)</label><input id="builderDuration" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></div>
@@ -1072,8 +1072,10 @@ $('deposit').onclick=()=>{window.location.href='https://app.deriv.com/cashier/de
 $('botToggle').onclick=runPremiumBot;
 $('botStop').onclick=()=>{if(!botRunning)return;botStopRequested=true;$('botStop').disabled=true;$('botStop').textContent='STOPPING…';$('signal').textContent='STOP REQUESTED';$('reason').textContent='The bot will not start another run. A purchase already sent to Deriv cannot be cancelled by this button and will settle normally.'};
 digits();
+// Build the Premium Bot controls before opening the market socket. The selector and
+// Start/Stop controls must remain available even if the public feed is offline.
+try{initializePremiumBuilder()}catch(error){console.error('Premium builder initialization failed:',error);const fallback=$('builderMarket');if(fallback&&!fallback.options.length)fallback.innerHTML=markets.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');$('builderLivePanel').style.display='block';$('reason').textContent='Premium Bot setup error: '+(error?.message||String(error))+' · Market selection remains available while the feed reconnects.'}
 connect();
-try{initializePremiumBuilder()}catch(error){console.error('Premium builder initialization failed:',error);$('reason').textContent='Premium Bot setup error: '+(error?.message||String(error))+' · Public market feed is still connecting independently.'}
 })();
 </script></body></html>
 
