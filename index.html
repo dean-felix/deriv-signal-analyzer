@@ -802,7 +802,7 @@ $('deposit').onclick=()=>{window.location.href='https://app.deriv.com/cashier/de
 $('botToggle').onclick=runPremiumBot;
 $('botStop').onclick=()=>{if(!botRunning)return;botStopRequested=true;$('botStop').disabled=true;$('botStop').textContent='STOPPING…';$('signal').textContent='STOP REQUESTED';$('reason').textContent='The bot will not start another run. A purchase already sent to Deriv cannot be cancelled by this button and will settle normally.'};
 $('entry').onclick=updateManualSignal;
-initializePremiumBuilder();
 connect();
+try{initializePremiumBuilder()}catch(error){console.error('Premium builder initialization failed:',error);$('reason').textContent='Premium Bot setup error: '+(error?.message||String(error))+' · Public market feed is still connecting independently.'}
 })();
 </script></body></html>
