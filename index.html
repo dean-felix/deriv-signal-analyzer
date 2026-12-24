@@ -365,7 +365,7 @@ function premiumBotPrediction(type,barrier){
  }
  return {side:'WAIT',strength:0,reason:'No validated analysis model is available for this contract.'};
 }
-let manualPair='DIGITOVER',manualSide=0,manualTouchDirection=1,botPair='DIGITOVER',botSide=0,botTouchDirection=1,selectedBarrier=4,digitPointer=null,manualEntryDigit=null,botStopRequested=false,botRunning=false,botBarrierMode='auto',botActiveConfig=null,chartLevels={started:false,entry:null,sl:null,tp:null,drag:null};
+let manualPair='DIGITOVER',manualSide=0,manualTouchDirection=1,botPair='DIGITOVER',botSide=0,botTouchDirection=1,selectedBarrier=4,digitPointer=null,manualEntryDigit=null,botStopRequested=false,botRunning=false,botBarrierMode='manual',botActiveConfig=null,chartLevels={started:false,entry:null,sl:null,tp:null,drag:null};
 function pairType(pair,side){return pair==='DIGITEVEN'?(side?'DIGITODD':'DIGITEVEN'):pair==='DIGITOVER'?(side?'DIGITUNDER':'DIGITOVER'):pair==='DIGITMATCH'?(side?'DIGITDIFF':'DIGITMATCH'):pair==='CALL'?(side?'PUT':'CALL'):pair==='ONLYUP'?(side?'RUNLOW':'RUNHIGH'):pair==='TOUCH'?(side?'NOTOUCH':'ONETOUCH'):pair==='ASIAN'?(side?'ASIAND':'ASIANU'):null}
 function namesFor(pair,which='manual'){const b=which==='bot'?$('botBarrier').value:(selectedBarrier===null?'—':selectedBarrier);return ({DIGITEVEN:['Even','Odd'],DIGITOVER:['Over '+b,'Under '+b],DIGITMATCH:['Matches '+b,'Differs '+b],CALL:['Rise','Fall'],ONLYUP:['Only Up','Only Down'],TOUCH:['Touch','No Touch'],ASIAN:['Asian Up','Asian Down']})[pair]||['Up','Down']}
 function botTouchOffset(){const distance=Math.abs(Number($('botTouchBarrier').value));if(!Number.isFinite(distance)||distance<=0)return '';return (botTouchDirection>0?'+':'-')+distance.toFixed(Math.min(8,Math.max(2,pipSize)));}
@@ -724,7 +724,7 @@ async function initializePremiumBuilder(){
  let lastBuilderStrategy=$('builderStrategy').value;
  const sync=()=>{
   $('botMarket').value=market.value;
-  const nextStrategy=$('builderStrategy').value;if(nextStrategy!==lastBuilderStrategy){botPair=nextStrategy;botSide=0;botBarrierMode=botPair==='DIGITOVER'?'auto':'manual';lastBuilderStrategy=nextStrategy;}
+  const nextStrategy=$('builderStrategy').value;if(nextStrategy!==lastBuilderStrategy){botPair=nextStrategy;botSide=0;botBarrierMode='manual';lastBuilderStrategy=nextStrategy;}
   $('botTicks').value=$('builderDuration').value||'1';
   $('botStake').value=$('builderStake').value||'1';
   $('runs').value=$('builderRuns').value||'1';
@@ -752,9 +752,9 @@ async function runPremiumBot(){
  const account=selectedDerivAccount();
  
  if(!account){$('signal').textContent=selectedAccount.toUpperCase()+' ACCOUNT NOT FOUND';$('reason').textContent='No '+selectedAccount+' account is available in this Deriv login. Connect the correct account first.';return}
- const market=$('botMarket').value;
- if(!live||symbol!==market||ticks.length<320){if(symbol!==market)subscribe(market);$('signal').textContent='WAITING FOR MARKET DATA';$('reason').textContent='Wait until '+market+' has at least 320 live Deriv ticks loaded for adaptive validation.';return}
- const runs=Number($('runs').value),stake=Number($('botStake').value),autoMode=botPair==='DIGITOVER'&&botBarrierMode==='auto';normalizeBotDuration();let duration=Number($('botTicks').value);let contract=autoMode?'DIGITOVER':pairType(botPair,botSide);const isDigitContract=['DIGITEVEN','DIGITODD','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract),minDuration=(contract==='RUNHIGH'||contract==='RUNLOW')?2:1;if(isDigitContract){duration=1;$('botTicks').value='1';}const touchBarrier=botPair==='TOUCH'?botTouchOffset():'',initialBarrier=botPair==='TOUCH'?Number(touchBarrier):Number($('botBarrier').value),batchId='bot-'+Date.now().toString(36);let barrier=initialBarrier;
+ const market=$('botMarket').value,autoMode=botPair==='DIGITOVER'&&botBarrierMode==='auto',minimumTicks=autoMode?320:1;
+ if(!live||symbol!==market||!feedReadyForTrading()||ticks.length<minimumTicks){if(symbol!==market)subscribe(market);$('signal').textContent='WAITING FOR FRESH MARKET DATA';$('reason').textContent='Wait for fresh live ticks on '+market+'. '+(autoMode?'AUTO scanning needs 320 ticks.':'Selected-side execution needs a fresh tick.');return}
+ const runs=Number($('runs').value),stake=Number($('botStake').value);normalizeBotDuration();let duration=Number($('botTicks').value);let contract=autoMode?'DIGITOVER':pairType(botPair,botSide);const isDigitContract=['DIGITEVEN','DIGITODD','DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract),minDuration=(contract==='RUNHIGH'||contract==='RUNLOW')?2:1;if(isDigitContract){duration=1;$('botTicks').value='1';}const touchBarrier=botPair==='TOUCH'?botTouchOffset():'',initialBarrier=botPair==='TOUCH'?Number(touchBarrier):Number($('botBarrier').value),batchId='bot-'+Date.now().toString(36);let barrier=initialBarrier;
  if(!Number.isSafeInteger(duration)||duration<minDuration||duration>100){$('signal').textContent='INVALID DURATION';$('reason').textContent='Enter a whole-number duration from '+minDuration+' to 100 ticks for this trade type.';return}
  if(!Number.isInteger(runs)||runs<1||runs>100){$('signal').textContent='INVALID RUN COUNT';$('reason').textContent='Number of runs must be between 1 and 100.';return}
  if(!Number.isFinite(stake)||stake<0.35){$('signal').textContent='INVALID STAKE';$('reason').textContent='Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').' ;return}
@@ -771,9 +771,9 @@ async function runPremiumBot(){
    try{
     let proposal=null,ask=NaN,payout=NaN;
     while(!botStopRequested){
-     if(live&&symbol!==market)subscribe(market);if(!live||symbol!==market||ticks.length<320){$('signal').textContent='WAIT';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for '+market+' live data (320 ticks required for adaptive validation).';await new Promise(resolve=>setTimeout(resolve,800));continue}
-     let gate;if(autoMode){gate=adaptiveDigitSignal(ticks,1);if(gate.side!=='WAIT'){contract=gate.contractType;barrier=Number(gate.barrier);side=gate.side;botActiveConfig={contract,barrier,market,side,autoMode:true};$('botBarrier').value=String(barrier);$('botBarrierHint').textContent='AUTO · '+side+' · barrier '+barrier+' · walk-forward edge '+Number(gate.validationEdge).toFixed(1)+' pp';botSide=contract==='DIGITOVER'?0:1;$('botContract').value=pairType(botPair,botSide);$('botLeft').textContent='Over '+barrier;$('botRight').textContent='Under '+barrier;$('botLeft').classList.toggle('chosen',botSide===0);$('botRight').classList.toggle('chosen',botSide===1)}}else{gate=premiumBotPrediction(contract,botActiveConfig.barrier)}
-     if(gate.side==='WAIT'){$('signal').textContent='WAIT';$('reason').textContent=gate.reason||'No reliable edge yet. Both outcomes and current market conditions are being checked. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
+     if(live&&symbol!==market)subscribe(market);if(!live||symbol!==market||!feedReadyForTrading()||ticks.length<(autoMode?320:1)){$('signal').textContent='WAIT · FEED';$('reason').textContent='RUN '+run+'/'+runs+' HELD · waiting for fresh '+market+' ticks.';await new Promise(resolve=>setTimeout(resolve,800));continue}
+     let gate;if(autoMode){gate=adaptiveDigitSignal(ticks,1);if(gate.side!=='WAIT'){contract=gate.contractType;barrier=Number(gate.barrier);side=gate.side;botActiveConfig={contract,barrier,market,side,autoMode:true};$('botBarrier').value=String(barrier);$('botBarrierHint').textContent='AUTO · '+side+' · barrier '+barrier+' · walk-forward edge '+Number(gate.validationEdge).toFixed(1)+' pp';botSide=contract==='DIGITOVER'?0:1;$('botContract').value=pairType(botPair,botSide);$('botLeft').textContent='Over '+barrier;$('botRight').textContent='Under '+barrier;$('botLeft').classList.toggle('chosen',botSide===0);$('botRight').classList.toggle('chosen',botSide===1)}}else{gate={side:side,strength:0,reason:'Selected contract and side are active. Signal analysis is advisory and does not block execution.'}}
+     if(gate.side==='WAIT'){$('signal').textContent='WAIT · AUTO SCAN';$('reason').textContent=gate.reason||'AUTO is still searching for a validated barrier. No order has been sent.';await new Promise(resolve=>setTimeout(resolve,800));continue}
      $('signal').textContent='ENTRY CONDITIONS MET';
      $('reason').textContent='A setup passed the historical and live filters. Checking a fresh Deriv quote and payout before any purchase.';
      $('signal').textContent='RUN '+run+'/'+runs+' · AUTHORIZING';$('reason').textContent='The signal passed. Requesting secure authorization for '+market+' '+contract+'.';
@@ -808,8 +808,8 @@ async function runPremiumBot(){
       }
      }
      if(botStopRequested)break;
-     const finalGate=autoMode?adaptiveDigitSignal(ticks,1):premiumBotPrediction(contract,botActiveConfig.barrier);const autoCandidateChanged=autoMode&&(finalGate.contractType!==contract||Number(finalGate.barrier)!==Number(barrier));
-     if(finalGate.side==='WAIT'||autoCandidateChanged){
+     const finalGate=autoMode?adaptiveDigitSignal(ticks,1):{side:side,contractType:contract,barrier};const autoCandidateChanged=autoMode&&(finalGate.side==='WAIT'||finalGate.contractType!==contract||Number(finalGate.barrier)!==Number(barrier));
+     if(autoCandidateChanged){
       $('signal').textContent='WAIT';
       $('reason').textContent='RUN '+run+'/'+runs+' HELD · the validated signal or auto-selected barrier changed after the quote. Quote discarded; checking again.';
       if(socket&&socket.readyState<2){try{socket.close()}catch{}}
