@@ -858,7 +858,7 @@ function scannerEvaluate(prices,pip,pair,duration){
   else if(pair==='ASIAN'){consider('Asian Up',up/valid,.5);consider('Asian Down',down/valid,.5)}
   else{consider('Rise',up/valid,.5);consider('Fall',down/valid,.5)}
  }
- return best.edge>=.03?{eligible:true,...best,n}:{eligible:false,reason:'No sufficiently strong historical edge'};
+ return {...best,eligible:best.edge>=.03,n,reason:best.edge>=.03?'Historical edge cleared the minimum threshold':'No sufficiently strong historical edge'};
 }
 function scannerRequest(socket,request,expected,timeoutMs=18000){
  return new Promise((resolve,reject)=>{const id=++marketScannerState.requestId;
