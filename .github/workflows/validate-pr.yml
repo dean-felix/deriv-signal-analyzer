@@ -27,6 +27,12 @@ jobs:
           const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
           const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
           if (duplicates.length) throw new Error('Duplicate HTML IDs: ' + [...new Set(duplicates)].join(', '));
+          const refs = [...js.matchAll(/\$\(['"]([^'"]+)['"]\)/g)].map(match => match[1]);
+          const missing = [...new Set(refs.filter(id => !ids.includes(id)))];
+          if (missing.length) throw new Error('Missing DOM elements referenced by app: ' + missing.join(', '));
+          const manual = html.slice(html.indexOf('<section id="manual">'), html.indexOf('<section id="bot"'));
+          if (!(manual.indexOf('manualDigitsPanel') < manual.indexOf('manual-settings') && manual.indexOf('manual-settings') < manual.indexOf('manual-direct'))) throw new Error('Manual layout order must be digits, settings, then trade buttons');
+          if (!js.includes("selectedBarrier=4")) throw new Error('Manual digit barrier must have a valid default');
           for (const name of ['premiumBotPrediction','analyzeMatchesProSeries','startMatchesPro','executeMatchesProCandidate','runPremiumBot']) {
             if (!js.includes('function ' + name)) throw new Error('Missing function: ' + name);
           }
