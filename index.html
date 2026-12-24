@@ -128,7 +128,7 @@ function premiumParityPrediction(){
 
 let adaptiveCacheKey='',adaptiveCacheValue=null;
 function adaptiveDigitSignal(sourceRows,duration=1){
- const rows=sourceRows.filter(t=>Number.isFinite(Number(t.quote))),n=rows.length,latest=rows.at(-1),cacheKey=n+'|'+(latest?.epoch||'')+'|'+(latest?.quote||'');
+ const rows=sourceRows.filter(t=>Number.isFinite(Number(t.quote))),n=rows.length,latest=rows.at(-1),cacheKey=symbol+'|'+n+'|'+(latest?.epoch||'')+'|'+(latest?.quote||'');
  if(cacheKey===adaptiveCacheKey&&adaptiveCacheValue)return adaptiveCacheValue;
  const finish=value=>{adaptiveCacheKey=cacheKey;adaptiveCacheValue=value;return value};
  if(n<320)return finish({side:'WAIT',strength:0,reason:'Adaptive model needs at least 320 real ticks; currently '+n+'.'});
