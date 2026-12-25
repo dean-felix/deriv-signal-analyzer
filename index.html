@@ -270,32 +270,48 @@ function adaptivePremiumSelection(){
  const rows=ticks.slice(-1000).filter(t=>Number.isFinite(Number(t.quote)));
  const prices=rows.map(t=>Number(t.quote)),digitList=rows.map(getDigit),n=rows.length;
  const pair=botPair,duration=Math.max(1,Math.round(Number($('botTicks').value)||1));
- const recentDigits=digitList.slice(-Math.min(200,n));
- const digitRate=(arr,test)=>arr.length?arr.filter(test).length/arr.length:0;
- const blendedDigitRate=test=>.6*digitRate(recentDigits,test)+.4*digitRate(digitList,test);
- let sideIndex=0,barrier=pair==='TOUCH'?botTouchOffset():Number($('botBarrier').value),contractType='',score=0,method='rolling live-tick statistics';
- const blendModelEdge=(type,b,edge,base)=>{if(n<320)return edge;try{const p=premiumBotPrediction(type,b);if(p&&p.side!=='WAIT'&&Number.isFinite(Number(p.holdoutRate))){method='live distribution blended with confirmed contextual walk-forward history';return .55*edge+.45*(Number(p.holdoutRate)/100-base)}}catch(error){console.warn('Digit model fallback:',error)}return edge};
- const select=(side,b,edge,label,why)=>{sideIndex=side;barrier=b;contractType=pairType(pair,side);score=edge;method=why;return {sideIndex,barrier,contractType,label,score,method}};
+ const weightedRate=(values,test)=>{
+  if(!values.length)return .5;
+  const recent30=values.slice(-30),recent100=values.slice(-100),recent200=values.slice(-200),older=values.slice(0,Math.max(0,values.length-200));
+  const rate=a=>a.length?a.filter(test).length/a.length:.5;
+  let total=0,weight=0;
+  [[recent30,.50],[recent100,.30],[recent200,.15],[older,.05]].forEach(([sample,w])=>{if(sample.length){total+=rate(sample)*w;weight+=w}});
+  return weight?total/weight:.5;
+ };
+ const blendedDigitRate=test=>weightedRate(digitList,test);
+ const momentum=(values,span=30)=>{
+  if(values.length<Math.min(span,8)*2)return 0;
+  const recent=values.slice(-span),prior=values.slice(-2*span,-span);
+  const avg=a=>a.reduce((x,v)=>x+v,0)/a.length;
+  return avg(recent)-avg(prior);
+ };
+ let sideIndex=0,barrier=pair==='TOUCH'?botTouchOffset():Number($('botBarrier').value),contractType='',score=0,method='weighted live-market behaviour';
+ const select=(side,b,edge,label,why)=>{sideIndex=side;barrier=b;contractType=pairType(pair,side);score=edge;method=why;return {sideIndex,barrier,contractType,label,score,method,marketScores:{left:side===0?edge:null,right:side===1?edge:null}}};
+ const blendModelEdge=(type,b,edge,base)=>edge;
  if(pair==='DIGITOVER'&&botBarrierMode==='auto'){
   let best=null;
-  for(let b=0;b<=8;b++){const rate=blendedDigitRate(d=>d>b),base=(9-b)/10,edge=blendModelEdge('DIGITOVER',b,rate-base,base);if(!best||edge>best.edge)best={side:0,b,edge,label:'Over '+b};}
-  for(let b=1;b<=9;b++){const rate=blendedDigitRate(d=>d<b),base=b/10,edge=blendModelEdge('DIGITUNDER',b,rate-base,base);if(!best||edge>best.edge)best={side:1,b,edge,label:'Under '+b};}
-  return select(best.side,best.b,best.edge,best.label,'adaptive barrier scan · recent and full digit distribution');
+  for(let b=0;b<=8;b++){const rate=blendedDigitRate(d=>d>b),base=(9-b)/10,edge=rate-base;if(!best||edge>best.edge)best={side:0,b,edge,label:'Over '+b};}
+  for(let b=1;b<=9;b++){const rate=blendedDigitRate(d=>d<b),base=b/10,edge=rate-base;if(!best||edge>best.edge)best={side:1,b,edge,label:'Under '+b};}
+  return select(best.side,best.b,best.edge,best.label,'live digit frequency · 30/100/200-tick weighting');
  }
  if(pair==='DIGITMATCH'&&botBarrierMode==='auto'){
   let best=null;
   for(let b=0;b<=9;b++){
    const match=blendedDigitRate(d=>d===b),diff=1-match;
-   const matchEdge=blendModelEdge('DIGITMATCH',b,match-.10,.10),diffEdge=blendModelEdge('DIGITDIFF',b,diff-.90,.90);
+   const matchEdge=match-.10,diffEdge=diff-.90;
    if(!best||matchEdge>best.edge)best={side:0,b,edge:matchEdge,label:'Matches '+b};
    if(diffEdge>best.edge)best={side:1,b,edge:diffEdge,label:'Differs '+b};
   }
-  return select(best.side,best.b,best.edge,best.label,'adaptive barrier scan · match and differ frequency');
+  return select(best.side,best.b,best.edge,best.label,'live match/differ frequency · 30/100/200-tick weighting');
  }
  if(pair==='DIGITEVEN'){
   const even=blendedDigitRate(d=>d%2===0),odd=1-even;
-  const evenEdge=blendModelEdge('DIGITEVEN',null,even-.5,.5),oddEdge=blendModelEdge('DIGITODD',null,odd-.5,.5),side=evenEdge>=oddEdge?0:1;
-  return select(side,null,Math.max(evenEdge,oddEdge),side===0?'Even':'Odd',method==='rolling live-tick statistics'?'live parity distribution':method);
+  const recent= digitList.slice(-30),prior=digitList.slice(-60,-30);
+  const parityMomentum=(arr,p)=>arr.length?arr.filter(d=>d%2===p).length/arr.length:.5;
+  const momentumEven=parityMomentum(recent,0)-parityMomentum(prior,0);
+  const evenScore=(even-.5)+momentumEven*.15,oddScore=(odd-.5)-momentumEven*.15;
+  const side=evenScore>=oddScore?0:1;
+  return select(side,null,Math.max(evenScore,oddScore),side===0?'Even':'Odd','weighted recent parity + changing-frequency momentum');
  }
  if(['DIGITOVER','DIGITMATCH'].includes(pair)){
   if(!Number.isInteger(barrier)||barrier<0||barrier>9)barrier=4;
@@ -304,55 +320,38 @@ function adaptivePremiumSelection(){
   const right=pair==='DIGITOVER'?blendedDigitRate(d=>d<barrier):1-left;
   const leftBase=pair==='DIGITOVER'?(9-barrier)/10:.10;
   const rightBase=pair==='DIGITOVER'?barrier/10:.90;
-  const leftType=pairType(pair,0),rightType=pairType(pair,1),leftEdge=blendModelEdge(leftType,barrier,left-leftBase,leftBase),rightEdge=blendModelEdge(rightType,barrier,right-rightBase,rightBase);
-  const side=leftEdge>=rightEdge?0:1;
-  return select(side,barrier,Math.max(leftEdge,rightEdge),names[side],method==='rolling live-tick statistics'?'live digit distribution against contract baseline':method);
+  const side=left-leftBase>=right-rightBase?0:1;
+  return select(side,barrier,Math.max(left-leftBase,right-rightBase),names[side],'weighted live digit distribution against contract baseline');
  }
  const typeLeft=pairType(pair,0),typeRight=pairType(pair,1),offset=pair==='TOUCH'?Number(barrier):0;
  const totalWindows=Math.max(0,n-duration);
  const outcomes=type=>{
-  let wins=0,recentWins=0,recentTotal=0;
+  const results=[];
   for(let i=0;i<totalWindows;i++){
    const start=prices[i],window=prices.slice(i+1,i+duration+1);
    if(window.length!==duration)continue;
    let hit=false;
    if(type==='CALL'||type==='PUT')hit=type==='CALL'?window.at(-1)>start:window.at(-1)<start;
-   else if(type==='RUNHIGH')hit=window.every((v,j)=>v>(j?window[j-1]:start));
-   else if(type==='RUNLOW')hit=window.every((v,j)=>v<(j?window[j-1]:start));
+   else if(type==='RUNHIGH'||type==='RUNLOW')hit=type==='RUNHIGH'?window.every((v,j)=>v>(j?window[j-1]:start)):window.every((v,j)=>v<(j?window[j-1]:start));
    else if(type==='ONETOUCH'||type==='NOTOUCH'){
-    const touched=offset>0?Math.max(...window)-start>=Math.abs(offset):Math.min(...window)-start<=-Math.abs(offset);
+    const touched=offset>0?(Math.max(...window)-start>=Math.abs(offset)):(Math.min(...window)-start<=-Math.abs(offset));
     hit=type==='ONETOUCH'?touched:!touched;
    }else if(type==='ASIANU'||type==='ASIAND'){
     const avg=window.reduce((a,v)=>a+v,0)/window.length;
     hit=type==='ASIANU'?avg>start:avg<start;
    }
-   if(hit)wins++;
-   if(i>=Math.max(0,totalWindows-120)){recentTotal++;if(hit)recentWins++}
+   results.push(hit?1:0);
   }
-  const rate=totalWindows?wins/totalWindows:.5,recent=recentTotal?recentWins/recentTotal:rate;
-  return .6*recent+.4*rate;
+  return weightedRate(results,v=>v===1);
  };
- let leftScore=outcomes(typeLeft),rightScore=outcomes(typeRight);
- let leftEdge=leftScore-.5,rightEdge=rightScore-.5;method='rolling price-window outcomes';
- if(n>=320){
-  try{
-   const a=premiumBotPrediction(typeLeft,barrier),b=premiumBotPrediction(typeRight,barrier);
-   const av=a?.side!=='WAIT'&&Number.isFinite(Number(a?.holdoutRate))?Number(a.holdoutRate):NaN;
-   const bv=b?.side!=='WAIT'&&Number.isFinite(Number(b?.holdoutRate))?Number(b.holdoutRate):NaN;
-   if(Number.isFinite(av))leftEdge=.6*leftEdge+.4*(av/100-.5);
-   if(Number.isFinite(bv))rightEdge=.6*rightEdge+.4*(bv/100-.5);
-   method='rolling price outcomes blended with walk-forward history';
-  }catch(error){console.warn('Adaptive side model fallback:',error)}
- }
- let side=leftEdge>=rightEdge?0:1;
- if(Math.abs(leftEdge-rightEdge)<.0001&&n>1){
-  const momentum=prices.at(-1)-prices[Math.max(0,n-6)];
-  const upward=['CALL','RUNHIGH','ASIANU'].includes(typeLeft);
-  const toward=pair==='TOUCH'?(offset>0?momentum>=0:momentum<=0):upward?momentum>=0:momentum<0;
-  side=toward?0:1;
- }
- const label=botNamesFor(pair)[side];
- return select(side,barrier,Math.max(leftEdge,rightEdge),label,method);
+ const leftScore=outcomes(typeLeft),rightScore=outcomes(typeRight);
+ const leftEdge=leftScore-.5,rightEdge=rightScore-.5;
+ const side=leftEdge>=rightEdge?0:1;
+ const names=botNamesFor(pair),label=names[side];
+ const recentMomentum=momentum(prices.slice(-60),30);
+ const momentumAligned=(side===0&&['CALL','RUNHIGH','ASIANU'].includes(typeLeft)&&recentMomentum>0)||(side===1&&['PUT','RUNLOW','ASIAND'].includes(typeRight)&&recentMomentum<0);
+ const transitionNote=momentumAligned?' · current price momentum agrees':' · frequency/outcome score leads';
+ return select(side,barrier,Math.max(leftEdge,rightEdge),label,'weighted rolling outcomes · 30/100/200-tick windows'+transitionNote);
 }
 function applyAdaptiveBotSelection(choice){
  if(!choice)return;
