@@ -931,7 +931,8 @@ async function runPremiumBot(){
   $('botStop').disabled=false;$('botStop').textContent='CANCEL START';
   $('signal').textContent='CONNECTING TO LIVE MARKET';
   $('reason').textContent='Loading fresh ticks for '+market+'. The Bot will start automatically when the selected market feed is ready; the scanner is not involved.';
-  if(symbol!==market)subscribe(market);
+  // Re-subscribe even when the selected symbol is unchanged: the socket can be open while its tick subscription is stale or empty.
+  if(symbol!==market||!live||!feedReadyForTrading()||!ticks.length)subscribe(market);
   const feedDeadline=Date.now()+45000;
   while(!botStopRequested&&Date.now()<feedDeadline&&!(live&&symbol===market&&feedReadyForTrading()&&ticks.length)){
    if(symbol!==market)subscribe(market);
