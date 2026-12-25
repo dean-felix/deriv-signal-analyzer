@@ -131,7 +131,7 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
   <div class="field"><label>Account mode</label><input value="DEMO ONLY · TEST MODE" disabled></div>
  </div>
  <div class="builder-execution" id="builderExecution"></div>
- <div class="builder-live" id="builderLivePanel"><div class="row between" style="margin-bottom:9px"><b>SESSION NET P/L</b><strong id="builderSessionPL" class="signal">$0.00</strong></div><div class="row" id="builderBotControls" style="gap:8px;margin-bottom:10px"><button id="botToggle" class="primary" type="button" style="flex:1">START BOT · DEMO</button><button id="botStop" type="button" disabled style="flex:1">STOP BOT</button></div></div>
+ <div class="builder-live" id="builderLivePanel"><div class="row between" style="margin-bottom:9px"><b>SESSION NET P/L</b><strong id="builderSessionPL" class="signal">$0.00</strong></div><div class="row" style="gap:8px;margin:0 0 9px"><label style="display:flex;align-items:center;gap:7px"><input id="botRecoveryMode" type="checkbox"> MANUAL RECOVERY MODE</label><small class="note">+1 per loss · max $5</small></div><div class="row" id="builderBotControls" style="gap:8px;margin-bottom:10px"><button id="botToggle" class="primary" type="button" style="flex:1">START BOT · DEMO</button><button id="botStop" type="button" disabled style="flex:1">STOP BOT</button></div></div>
  <div class="card" id="marketScannerPanel" style="margin:12px 0 0;background:#0b1429;border-color:#345176">
   <div class="row between"><b>VOLATILITY MARKET SCANNER</b><span class="status" id="marketScannerStatus">READY</span></div>
   <p class="note">Scans all 10 Volatility markets and automatically passes the best validated market and barrier to Premium Bot.</p>
@@ -305,10 +305,10 @@ function adaptivePremiumSelection(){
    const probability=blendedDigitRate(c.hit),recent=digitList.slice(-30),prior=digitList.slice(-130,-30);
    const recentRate=recent.length?recent.filter(c.hit).length/recent.length:probability,priorRate=prior.length?prior.filter(c.hit).length/prior.length:probability;
    const momentum=recentRate-priorRate,edge=probability-c.base,score=edge+momentum*.20;
-   if(momentum<-.02||score<.02)continue;
+   
    if(!best||score>best.score)best={...c,edge,score,momentum,probability};
   }
-  if(!best)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · NO VALIDATED EDGE',score:-1,method:'No preferred barrier passed live probability and momentum checks'};
+  if(!best)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · INSUFFICIENT LIVE DATA',score:-1,method:'Waiting for enough live ticks to compare barriers'};
   return {...select(best.side,best.b,best.score,best.label,'preferred barriers · weighted live probability + ticker momentum'),estimatedProbability:best.probability,momentum:best.momentum};
  }
  if(pair==='DIGITMATCH'&&botBarrierMode==='auto'){
@@ -862,7 +862,7 @@ async function executeMatchesProCandidate(candidate){
  }
 }
 
-function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
+function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','botRecoveryMode','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
 let scannerExecutionSelection=null;
 const marketScannerState={running:false,busy:false,socket:null,requestId:700000,autoStart:false,retryTimer:null};
@@ -1025,7 +1025,7 @@ async function runPremiumBot(){
  if(!derivSession){$('signal').textContent='CONNECT DERIV ACCOUNT';$('reason').textContent='Connect your Deriv account first using Switch → Connect Deriv account.';return}
  const account=selectedDerivAccount();
  if(!account){$('signal').textContent=selectedAccount.toUpperCase()+' ACCOUNT NOT FOUND';$('reason').textContent='No '+selectedAccount+' account is available in this Deriv login.';return}
- const market=$('builderMarket').value||$('botMarket').value,stake=Number($('builderStake').value||$('botStake').value);
+ let market=$('builderMarket').value||$('botMarket').value,stake=Number($('builderStake').value||$('botStake').value);const baseStake=stake;
  const takeProfit=Number($('builderTakeProfit').value),stopLoss=Number($('builderStopLoss').value);
  if(!Number.isFinite(stake)||stake<0.35){$('signal').textContent='INVALID STAKE';$('reason').textContent='Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').';return}
  if(!Number.isFinite(takeProfit)||takeProfit<=0||!Number.isFinite(stopLoss)||stopLoss<=0){$('signal').textContent='INVALID SESSION LIMIT';$('reason').textContent='Enter a take-profit and stop-loss amount greater than zero.';return}
@@ -1051,10 +1051,10 @@ async function runPremiumBot(){
   if(botStopRequested){botStopRequested=false;$('signal').textContent='BOT STOPPED';$('reason').textContent='Start cancelled. No purchase was sent.';return}
   if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){$('signal').textContent='FEED NOT READY';$('reason').textContent='No fresh ticks arrived for '+market+' within 45 seconds. No purchase was sent. Reconnect the feed and try again.';return}
  }
- botSessionProfit=0;botSessionCurrency=account.currency||'USD';botSessionStopReason='';$('builderSessionPL').textContent=botSessionCurrency+' 0.00';$('builderSessionPL').style.color='var(--g)';$('botStake').value=String(stake);
+ botSessionProfit=0;botSessionCurrency=account.currency||'USD';botSessionStopReason='';let protectedSessionProfit=0;$('builderSessionPL').textContent=botSessionCurrency+' 0.00';$('builderSessionPL').style.color='var(--g)';$('botStake').value=String(stake);
  botRunning=true;botStopRequested=false;setPremiumBotControlsLocked(true);$('botToggle').disabled=true;$('botToggle').textContent='BOT RUNNING';$('botStop').disabled=false;$('botStop').textContent='STOP BOT';
  $('botDrawer').classList.remove('hidden');$('drawer').classList.add('hidden');
- const batchId='bot-'+Date.now().toString(36);let socket=null,contractSpecs=null,completedRuns=0,run=0;
+ const batchId='bot-'+Date.now().toString(36);let socket=null,contractSpecs=null,completedRuns=0,run=0,pendingMarketSelection=null;
  try{
   while(!botStopRequested&&!botSessionStopReason){
    run++;let bought=null,choice=null,proposal=null,ask=NaN,payout=NaN;
@@ -1086,10 +1086,10 @@ async function runPremiumBot(){
      if(subscriptionId&&socket.readyState===WebSocket.OPEN){try{socket.send(JSON.stringify({forget:subscriptionId,req_id:++req}))}catch{}}
      if(settled){
       const profit=Number(settled.profit);if(!Number.isFinite(profit))throw new Error('Deriv settlement did not contain a valid net profit value.');
-      updateBotTradeHistory(contractId,{status:profit>0?'won':profit<0?'lost':'sold',profit});botSessionProfit+=profit;
+      updateBotTradeHistory(contractId,{status:profit>0?'won':profit<0?'lost':'sold',profit});botSessionProfit+=profit;if($('botRecoveryMode')?.checked){stake=profit<0?Math.min(5,Number((stake+1).toFixed(2))):baseStake;$('builderStake').value=String(baseStake);$('botStake').value=String(stake)}
       $('builderSessionPL').textContent=(botSessionProfit>=0?'+':'')+botSessionProfit.toFixed(2)+' '+botSessionCurrency;$('builderSessionPL').style.color=botSessionProfit>=0?'var(--g)':'var(--r)';
       $('signal').textContent='TRADE SETTLED · '+(profit>=0?'WIN':'LOSS');$('reason').textContent=side+' settled '+(profit>=0?'+':'')+profit.toFixed(2)+' '+botSessionCurrency+'. Session net P/L: '+botSessionProfit.toFixed(2)+'.';loadDerivAccounts().catch(error=>console.warn('Balance refresh:',error));
-      if(botSessionProfit>=takeProfit){botSessionStopReason='PROFIT TARGET REACHED';botStopRequested=true}else if(botSessionProfit<=-stopLoss){botSessionStopReason='STOP LOSS REACHED';botStopRequested=true}
+      if(botSessionProfit>=takeProfit){botSessionStopReason='PROFIT TARGET REACHED';botStopRequested=true}else if(botSessionProfit>=takeProfit/2){protectedSessionProfit=Math.max(protectedSessionProfit,botSessionProfit/2);$('reason').textContent+=' · Profit protection active: '+protectedSessionProfit.toFixed(2)+' '+botSessionCurrency+' protected.';if(botSessionProfit<=protectedSessionProfit){botSessionStopReason='PROFIT PROTECTED';botStopRequested=true}}else if(protectedSessionProfit>0&&botSessionProfit<=protectedSessionProfit){botSessionStopReason='PROFIT PROTECTED';botStopRequested=true}else if(botSessionProfit<=-stopLoss){botSessionStopReason='STOP LOSS REACHED';botStopRequested=true}
      }else{updateBotTradeHistory(contractId,{status:'open',message:'Settlement pending'});$('signal').textContent='SETTLEMENT PENDING';$('reason').textContent='Contract '+contractId+' remains open. The Bot stopped to avoid overlapping an unconfirmed trade.';botStopRequested=true;botSessionStopReason='SETTLEMENT PENDING';break}
     }
     if(!bought&&botStopRequested)break;
@@ -1099,7 +1099,7 @@ async function runPremiumBot(){
   botRunning=false;setPremiumBotControlsLocked(false);updateBotBarrierVisibility();botActiveConfig=null;
   const wasStopped=botStopRequested,stopReason=botSessionStopReason;botStopRequested=false;$('botToggle').disabled=false;$('botToggle').textContent='START BOT · DEMO';$('botStop').disabled=true;$('botStop').textContent='STOP BOT';
   if(stopReason==='PROFIT TARGET REACHED'){$('signal').textContent='PROFIT TARGET REACHED';$('reason').textContent='Session net profit reached '+takeProfit.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}
-  else if(stopReason==='STOP LOSS REACHED'){$('signal').textContent='STOP LOSS REACHED';$('reason').textContent='Session net loss reached '+stopLoss.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}
+  else if(stopReason==='STOP LOSS REACHED'){$('signal').textContent='STOP LOSS REACHED';$('reason').textContent='Session net loss reached '+stopLoss.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}else if(stopReason==='PROFIT PROTECTED'){$('signal').textContent='PROFIT PROTECTED';$('reason').textContent='Session profit retraced to the protected level of '+protectedSessionProfit.toFixed(2)+' '+botSessionCurrency+'. No new trade was started.'}
   else if(stopReason==='SETTLEMENT PENDING'){$('signal').textContent='SETTLEMENT PENDING'}
   else if(wasStopped){$('signal').textContent='BOT STOPPED';$('reason').textContent='No new trades will start. Any purchase already confirmed by Deriv remains open until it settles.'}
   else if(stopReason==='BOT ERROR'){$('signal').textContent='BOT ERROR'}
