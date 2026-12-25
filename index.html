@@ -864,7 +864,7 @@ async function executeMatchesProCandidate(candidate){
 
 function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','botRecoveryMode','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
-let scannerExecutionSelection=null;
+let scannerExecutionSelection=null,pendingScannerSelection=null;
 const marketScannerState={running:false,busy:false,socket:null,requestId:700000,autoStart:false,retryTimer:null};
 const scannerFamilyName=pair=>({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair;
 function scannerDigit(price,pip){return Number(Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2))).replace('.','').slice(-1))}
@@ -915,7 +915,7 @@ async function runMarketScanner(){
  if(marketScannerState.busy||!marketScannerState.running)return;
  marketScannerState.busy=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStart').disabled=true;$('marketScannerBest').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerSummary').textContent='Connecting to Deriv and validating preferred Over / Under contracts…';
  const pair='DIGITOVER',family='Preferred Over / Under',duration=1;
- $('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
+ if(!botRunning){$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto'}
  let socket=null,best=null,closest=null,failures=0,evaluated=0,lastFailure='',retryAfterScan=false,autoStartAfterScan=false;
  try{
   socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');marketScannerState.socket=socket;
@@ -947,12 +947,19 @@ async function runMarketScanner(){
     $('marketScannerBest').textContent=best.name;
     $('marketScannerSummary').textContent=best.choice+' · validation '+(best.observed*100).toFixed(1)+'% vs '+(best.baseline*100).toFixed(1)+'% baseline · momentum '+(best.momentum>=0?'+':'')+(best.momentum*100).toFixed(1)+' pp · '+(best.tradePerformance?.label||'No settled history')+(best.tradePerformance?.ready?' · history-adjusted ranking':' · needs 20 settled trades for history weighting')+'. DEMO bot will use this market.';
     $('marketScannerStatus').textContent='FAVOURABLE MARKET FOUND';
-    $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
-    scannerExecutionSelection={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score,observed:best.observed,baseline:best.baseline,momentum:best.momentum};
-    $('botBarrier').value=String(best.barrier);
-    $('botBarrierHint').textContent='SCANNER SELECTED · '+best.choice+' · barrier '+best.barrier;
-    updatePairs();
-    autoStartAfterScan=marketScannerState.autoStart;
+    const selected={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score,observed:best.observed,baseline:best.baseline,momentum:best.momentum};
+    if(botRunning){
+     pendingScannerSelection=selected;
+     $('marketScannerSummary').textContent+=' · queued for the next settled trade; the open contract will not be changed.';
+     autoStartAfterScan=false;
+    }else{
+     $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
+     scannerExecutionSelection=selected;
+     $('botBarrier').value=String(best.barrier);
+     $('botBarrierHint').textContent='SCANNER SELECTED · '+best.choice+' · barrier '+best.barrier;
+     updatePairs();
+     autoStartAfterScan=marketScannerState.autoStart;
+    }
     marketScannerState.autoStart=false;
    }else{
     $('marketScannerBest').textContent='NO MARKET';
@@ -1090,6 +1097,7 @@ async function runPremiumBot(){
       $('builderSessionPL').textContent=(botSessionProfit>=0?'+':'')+botSessionProfit.toFixed(2)+' '+botSessionCurrency;$('builderSessionPL').style.color=botSessionProfit>=0?'var(--g)':'var(--r)';
       $('signal').textContent='TRADE SETTLED · '+(profit>=0?'WIN':'LOSS');$('reason').textContent=side+' settled '+(profit>=0?'+':'')+profit.toFixed(2)+' '+botSessionCurrency+'. Session net P/L: '+botSessionProfit.toFixed(2)+'.';loadDerivAccounts().catch(error=>console.warn('Balance refresh:',error));
       if(botSessionProfit>=takeProfit){botSessionStopReason='PROFIT TARGET REACHED';botStopRequested=true}else if(botSessionProfit>=takeProfit/2){protectedSessionProfit=Math.max(protectedSessionProfit,botSessionProfit/2);$('reason').textContent+=' · Profit protection active: '+protectedSessionProfit.toFixed(2)+' '+botSessionCurrency+' protected.';if(botSessionProfit<=protectedSessionProfit){botSessionStopReason='PROFIT PROTECTED';botStopRequested=true}}else if(protectedSessionProfit>0&&botSessionProfit<=protectedSessionProfit){botSessionStopReason='PROFIT PROTECTED';botStopRequested=true}else if(botSessionProfit<=-stopLoss){botSessionStopReason='STOP LOSS REACHED';botStopRequested=true}
+      if(!botStopRequested&&!botSessionStopReason&&pendingScannerSelection){const next=pendingScannerSelection;pendingScannerSelection=null;market=next.market;scannerExecutionSelection=next;$('builderMarket').value=market;$('botMarket').value=market;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';$('botBarrier').value=String(next.barrier);$('botBarrierHint').textContent='SCANNER SELECTED · '+next.choice+' · applies after prior contract settled';updatePairs();contractSpecs=null;$('signal').textContent='MARKET SWITCH QUEUED · '+market;$('reason').textContent='Previous contract settled. Connecting to '+market+' before requesting the next quote.';subscribe(market)}
      }else{updateBotTradeHistory(contractId,{status:'open',message:'Settlement pending'});$('signal').textContent='SETTLEMENT PENDING';$('reason').textContent='Contract '+contractId+' remains open. The Bot stopped to avoid overlapping an unconfirmed trade.';botStopRequested=true;botSessionStopReason='SETTLEMENT PENDING';break}
     }
     if(!bought&&botStopRequested)break;
