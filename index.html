@@ -692,7 +692,7 @@ function renderBotPerformanceTracker(){
  }).join('');
 }
 function addBotTradeHistory(trade){botTradeHistory.unshift(trade);botTradeHistory=botTradeHistory.slice(0,150);saveBotTradeHistory();renderBotTradeHistory();renderBotPerformanceTracker()}
-function resetAllTradeHistory(){manualTradeHistory=[];botTradeHistory=[];chartTradeHistory=[];for(const key of ['derivManualTradeHistory','derivPremiumBotTradeHistory','derivChartTradeHistory']){try{localStorage.removeItem(key)}catch{}}renderManualTradeHistory();renderBotTradeHistory()}
+function resetAllTradeHistory(){manualTradeHistory=[];botTradeHistory=[];chartTradeHistory=[];for(const key of ['derivManualTradeHistory','derivPremiumBotTradeHistory','derivChartTradeHistory']){try{localStorage.removeItem(key)}catch{}}renderManualTradeHistory();renderBotTradeHistory();renderBotPerformanceTracker()}
 function updateBotTradeHistory(contractId,updates){const item=botTradeHistory.find(t=>String(t.contractId)===String(contractId));if(!item)return;Object.assign(item,updates);saveBotTradeHistory();renderBotTradeHistory();renderBotPerformanceTracker()}
 renderBotTradeHistory();renderBotPerformanceTracker();
 
