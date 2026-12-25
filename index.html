@@ -116,7 +116,7 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
  <div class="builder-blocks" id="builderBlocks">
   <div class="builder-block"><span class="builder-step">01 · MARKET</span><b>MARKET FEED</b><small>Choose the Deriv Volatility market and receive live ticks.</small></div>
   <div class="builder-block"><span class="builder-step">02 · CONTRACT</span><b>CONTRACT LOGIC</b><small>Choose a contract family, then select a side or let Over / Under scan automatically.</small></div>
-  <div class="builder-block"><span class="builder-step">03 · TRADE PARAMETERS</span><b>STAKE · DURATION · RUNS</b><small>Configure the trade size and maximum number of attempts.</small></div>
+  <div class="builder-block"><span class="builder-step">03 · TRADE PARAMETERS</span><b>STAKE · DURATION · SESSION LIMITS</b><small>Set the stake and session profit / loss limits.</small></div>
   <div class="builder-block"><span class="builder-step">04 · PURCHASE CONDITION</span><b>ADAPTIVE TICK SCANNER</b><small>For Over / Under, test all valid barriers against similar historical tick states and unseen outcomes.</small></div>
   <div class="builder-block"><span class="builder-step">05 · PAYOUT CONDITION</span><b>VALIDATION + LIVE PAYOUT GATE</b><small>Require walk-forward evidence and a quote that clears break-even plus a safety margin.</small></div>
   <div class="builder-block"><span class="builder-step">06 · RESTART CONDITION</span><b>AUTOMATIC RESTART</b><small>After settlement, the Bot immediately analyses the next run. Stop prevents new purchases.</small></div>
@@ -126,11 +126,12 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
   <div class="field"><label>Strategy</label><select id="builderStrategy"><option value="DIGITOVER">Adaptive Over / Under · AUTO</option><option value="DIGITEVEN">Even / Odd</option><option value="DIGITMATCH">Matches / Differs</option><option value="CALL">Rise / Fall</option><option value="ONLYUP">Only Up / Only Down</option><option value="TOUCH">Touch / No Touch</option><option value="ASIAN">Asian Up / Down</option></select></div>
   <div class="field"><label>Stake (USD)</label><input id="builderStake" type="number" min="0.35" step="0.01" value="1.00" inputmode="decimal"></div>
   <div class="field"><label>Duration (ticks)</label><input id="builderDuration" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></div>
-  <div class="field"><label>Maximum runs</label><input id="builderRuns" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></div>
+  <div class="field"><label>Session take profit (USD)</label><input id="builderTakeProfit" type="number" min="0.01" step="0.01" value="10.00" inputmode="decimal"></div>
+  <div class="field"><label>Session stop loss (USD)</label><input id="builderStopLoss" type="number" min="0.01" step="0.01" value="5.00" inputmode="decimal"></div>
   <div class="field"><label>Account mode</label><input value="DEMO ONLY · TEST MODE" disabled></div>
  </div>
  <div class="builder-execution" id="builderExecution"></div>
- <div class="builder-live" id="builderLivePanel"><div class="row" id="builderBotControls" style="gap:8px;margin-bottom:10px"><button id="botToggle" class="primary" type="button" style="flex:1">START BOT · DEMO</button><button id="botStop" type="button" disabled style="flex:1">STOP BOT</button></div></div>
+ <div class="builder-live" id="builderLivePanel"><div class="row between" style="margin-bottom:9px"><b>SESSION NET P/L</b><strong id="builderSessionPL" class="signal">$0.00</strong></div><div class="row" id="builderBotControls" style="gap:8px;margin-bottom:10px"><button id="botToggle" class="primary" type="button" style="flex:1">START BOT · DEMO</button><button id="botStop" type="button" disabled style="flex:1">STOP BOT</button></div></div>
  <div class="card" id="marketScannerPanel" style="margin:12px 0 0;background:#0b1429;border-color:#345176">
   <div class="row between"><b>VOLATILITY MARKET SCANNER</b><span class="status" id="marketScannerStatus">READY</span></div>
   <p class="note">Finds one historically favourable market for the selected contract. It never changes the Bot market or places trades.</p>
@@ -474,7 +475,7 @@ function premiumBotPrediction(type,barrier){
  }
  return {side:'WAIT',strength:0,reason:'No validated analysis model is available for this contract.'};
 }
-let manualPair='DIGITOVER',manualSide=0,manualTouchDirection=1,botPair='DIGITOVER',botSide=0,botTouchDirection=1,selectedBarrier=4,digitPointer=null,manualEntryDigit=null,botStopRequested=false,botRunning=false,botStartPending=false,botBarrierMode='auto',botActiveConfig=null,chartLevels={started:false,entry:null,sl:null,tp:null,drag:null};
+let manualPair='DIGITOVER',manualSide=0,manualTouchDirection=1,botPair='DIGITOVER',botSide=0,botTouchDirection=1,selectedBarrier=4,digitPointer=null,manualEntryDigit=null,botStopRequested=false,botRunning=false,botStartPending=false,botBarrierMode='auto',botActiveConfig=null,botSessionProfit=0,botSessionCurrency='USD',botSessionStopReason='',chartLevels={started:false,entry:null,sl:null,tp:null,drag:null};
 function pairType(pair,side){return pair==='DIGITEVEN'?(side?'DIGITODD':'DIGITEVEN'):pair==='DIGITOVER'?(side?'DIGITUNDER':'DIGITOVER'):pair==='DIGITMATCH'?(side?'DIGITDIFF':'DIGITMATCH'):pair==='CALL'?(side?'PUT':'CALL'):pair==='ONLYUP'?(side?'RUNLOW':'RUNHIGH'):pair==='TOUCH'?(side?'NOTOUCH':'ONETOUCH'):pair==='ASIAN'?(side?'ASIAND':'ASIANU'):null}
 function namesFor(pair,which='manual'){const b=which==='bot'?$('botBarrier').value:(selectedBarrier===null?'—':selectedBarrier);return ({DIGITEVEN:['Even','Odd'],DIGITOVER:['Over '+b,'Under '+b],DIGITMATCH:['Matches '+b,'Differs '+b],CALL:['Rise','Fall'],ONLYUP:['Only Up','Only Down'],TOUCH:['Touch','No Touch'],ASIAN:['Asian Up','Asian Down']})[pair]||['Up','Down']}
 function botTouchOffset(){const distance=Math.abs(Number($('botTouchBarrier').value));if(!Number.isFinite(distance)||distance<=0)return '';return (botTouchDirection>0?'+':'-')+distance.toFixed(Math.min(8,Math.max(2,pipSize)));}
@@ -825,7 +826,7 @@ async function executeMatchesProCandidate(candidate){
  }
 }
 
-function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderRuns','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
+function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
 async 
 const marketScannerState={running:false,busy:false,socket:null,requestId:700000};
@@ -916,16 +917,14 @@ function initializePremiumBuilder(){
   const nextStrategy=$('builderStrategy').value;if(nextStrategy!==lastBuilderStrategy){botPair=nextStrategy;botSide=0;botBarrierMode=['DIGITOVER','DIGITMATCH'].includes(botPair)?'auto':'manual';lastBuilderStrategy=nextStrategy;}
   $('botTicks').value=$('builderDuration').value||'1';
   $('botStake').value=$('builderStake').value||'1';
-  $('runs').value=$('builderRuns').value||'1';
   const digit=['DIGITOVER','DIGITEVEN','DIGITMATCH'].includes(botPair);
   $('builderDuration').disabled=digit;
   if(digit){$('builderDuration').value='1';$('botTicks').value='1'}
   updatePairs();updateBotBarrierVisibility();if(['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto')autoSelectBotBarrier();analyze();
  };
- for(const id of ['builderMarket','builderStrategy','builderDuration','builderStake','builderRuns'])$(id).addEventListener('change',sync);
+ for(const id of ['builderMarket','builderStrategy','builderDuration','builderStake','builderTakeProfit','builderStopLoss'])$(id).addEventListener('change',sync);
  $('builderDuration').addEventListener('input',()=>{$('botTicks').value=$('builderDuration').value});
  $('builderStake').addEventListener('input',()=>{$('botStake').value=$('builderStake').value});
- $('builderRuns').addEventListener('input',()=>{$('runs').value=$('builderRuns').value});
  const signalRow=$('signal').parentElement,reason=$('reason'),analyzeButton=$('analyze');
  $('builderLivePanel').style.display='block';$('builderLivePanel').append(signalRow,reason,analyzeButton);
  $('analyze').textContent='ANALYZE STRATEGY';
@@ -937,167 +936,90 @@ function initializePremiumBuilder(){
 async function runPremiumBot(){
  const visibleStrategy=$('builderStrategy')?.value;
  if(visibleStrategy&&visibleStrategy!==botPair){botPair=visibleStrategy;botSide=0;botBarrierMode=['DIGITOVER','DIGITMATCH'].includes(botPair)?'auto':'manual';updateBotBarrierVisibility()}
- if(botRunning||botStartPending){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='Stop the current Premium Bot batch before starting another.';return}
+ if(botRunning||botStartPending){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='Stop the current Premium Bot session before starting another.';return}
  if(manualBusy){$('signal').textContent='MANUAL ORDER IN PROGRESS';$('reason').textContent='Finish the current Manual request before starting Premium Bot.';return}
  if(selectedAccount!=='demo'){$('signal').textContent='DEMO ACCOUNT REQUIRED';$('reason').textContent='Premium Bot remains DEMO-only while execution is being tested. No live purchase was sent.';return}
  if(!derivSession){$('signal').textContent='CONNECT DERIV ACCOUNT';$('reason').textContent='Connect your Deriv account first using Switch → Connect Deriv account.';return}
  const account=selectedDerivAccount();
  if(!account){$('signal').textContent=selectedAccount.toUpperCase()+' ACCOUNT NOT FOUND';$('reason').textContent='No '+selectedAccount+' account is available in this Deriv login.';return}
- const market=$('builderMarket').value||$('botMarket').value;
- if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){
-  botStartPending=true;botStopRequested=false;
-  $('botToggle').disabled=true;$('botToggle').textContent='CONNECTING TO '+market;
-  $('botStop').disabled=false;$('botStop').textContent='CANCEL START';
-  $('signal').textContent='CONNECTING TO LIVE MARKET';
-  $('reason').textContent='Loading fresh ticks for '+market+'. The Bot will start automatically when the selected market feed is ready; the scanner is not involved.';
-  // Re-subscribe even when the selected symbol is unchanged: the socket can be open while its tick subscription is stale or empty.
-  if(symbol!==market||!live||!feedReadyForTrading()||!ticks.length)subscribe(market);
-  const feedDeadline=Date.now()+45000;
-  while(!botStopRequested&&Date.now()<feedDeadline&&!(live&&symbol===market&&feedReadyForTrading()&&ticks.length)){
-   if(symbol!==market)subscribe(market);
-   await new Promise(resolve=>setTimeout(resolve,250));
-  }
-  botStartPending=false;
-  $('botToggle').disabled=false;$('botToggle').textContent='START BOT · DEMO';
-  $('botStop').disabled=true;$('botStop').textContent='STOP BOT';
-  if(botStopRequested){botStopRequested=false;$('signal').textContent='BOT STOPPED';$('reason').textContent='Start cancelled. No purchase was sent.';return;}
-  if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){$('signal').textContent='FEED NOT READY';$('reason').textContent='No fresh ticks arrived for '+market+' within 45 seconds. No purchase was sent. Reconnect the feed and try again.';return;}
- }
- const runs=Number($('builderRuns').value||$('runs').value),stake=Number($('builderStake').value||$('botStake').value);$('runs').value=String(runs);$('botStake').value=String(stake);
- normalizeBotDuration();
- let duration=Number($('botTicks').value),contract='',barrier=null,side='';
- const batchId='bot-'+Date.now().toString(36);
+ const market=$('builderMarket').value||$('botMarket').value,stake=Number($('builderStake').value||$('botStake').value);
+ const takeProfit=Number($('builderTakeProfit').value),stopLoss=Number($('builderStopLoss').value);
+ if(!Number.isFinite(stake)||stake<0.35){$('signal').textContent='INVALID STAKE';$('reason').textContent='Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').';return}
+ if(!Number.isFinite(takeProfit)||takeProfit<=0||!Number.isFinite(stopLoss)||stopLoss<=0){$('signal').textContent='INVALID SESSION LIMIT';$('reason').textContent='Enter a take-profit and stop-loss amount greater than zero.';return}
+ normalizeBotDuration();let duration=Number($('botTicks').value),contract='',barrier=null,side='';
  if(!Number.isSafeInteger(duration)||duration<1||duration>100){$('signal').textContent='INVALID DURATION';$('reason').textContent='Enter a whole-number duration from 1 to 100 ticks.';return}
- if(!Number.isInteger(runs)||runs<1||runs>100){$('signal').textContent='INVALID RUN COUNT';$('reason').textContent='Number of runs must be between 1 and 100.';return}
- if(!Number.isFinite(stake)||stake<0.35){$('signal').textContent='INVALID STAKE';$('reason').textContent='Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').' ;return}
  if(botPair==='TOUCH'){
   try{barrier=botTouchOffset()}catch(error){$('signal').textContent='INVALID PRICE BARRIER';$('reason').textContent=error.message;return}
   const numericBarrier=Number(barrier),latest=Number(ticks.at(-1)?.quote);
   if(!Number.isFinite(numericBarrier)||numericBarrier===0||!Number.isFinite(latest+numericBarrier)||latest+numericBarrier<=0){$('signal').textContent='INVALID PRICE BARRIER';$('reason').textContent='Touch / No Touch needs a non-zero signed distance that keeps the target price above zero.';return}
  }else if(['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='manual'){
-  barrier=Number($('botBarrier').value);
-  if(!Number.isInteger(barrier)||barrier<0||barrier>9){$('signal').textContent='INVALID BARRIER';$('reason').textContent='Choose a digit barrier from 0 to 9.';return}
+  barrier=Number($('botBarrier').value);if(!Number.isInteger(barrier)||barrier<0||barrier>9){$('signal').textContent='INVALID BARRIER';$('reason').textContent='Choose a digit barrier from 0 to 9.';return}
  }
  if(['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto')autoSelectBotBarrier();
  if(['DIGITEVEN','DIGITOVER','DIGITMATCH'].includes(botPair)){duration=1;$('botTicks').value='1'}
- const minDuration=botPair==='ONLYUP'?2:1;
- if(duration<minDuration){$('signal').textContent='INVALID DURATION';$('reason').textContent='This contract requires at least '+minDuration+' ticks.';return}
- botRunning=true;botStopRequested=false;setPremiumBotControlsLocked(true);
- $('botToggle').disabled=true;$('botToggle').textContent='BOT RUNNING · '+runs+' RUNS';
- $('botStop').disabled=false;$('botStop').textContent='STOP BOT';
+ const minDuration=botPair==='ONLYUP'?2:1;if(duration<minDuration){$('signal').textContent='INVALID DURATION';$('reason').textContent='This contract requires at least '+minDuration+' ticks.';return}
+ if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){
+  botStartPending=true;botStopRequested=false;$('botToggle').disabled=true;$('botToggle').textContent='CONNECTING TO '+market;$('botStop').disabled=false;$('botStop').textContent='CANCEL START';
+  $('signal').textContent='CONNECTING TO LIVE MARKET';$('reason').textContent='Loading fresh ticks for '+market+'. The Bot will start automatically when the selected market feed is ready; the scanner is not involved.';
+  if(symbol!==market||!live||!feedReadyForTrading()||!ticks.length)subscribe(market);
+  const feedDeadline=Date.now()+45000;
+  while(!botStopRequested&&Date.now()<feedDeadline&&!(live&&symbol===market&&feedReadyForTrading()&&ticks.length)){if(symbol!==market)subscribe(market);await new Promise(resolve=>setTimeout(resolve,250))}
+  botStartPending=false;$('botToggle').disabled=false;$('botToggle').textContent='START BOT · DEMO';$('botStop').disabled=true;$('botStop').textContent='STOP BOT';
+  if(botStopRequested){botStopRequested=false;$('signal').textContent='BOT STOPPED';$('reason').textContent='Start cancelled. No purchase was sent.';return}
+  if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){$('signal').textContent='FEED NOT READY';$('reason').textContent='No fresh ticks arrived for '+market+' within 45 seconds. No purchase was sent. Reconnect the feed and try again.';return}
+ }
+ botSessionProfit=0;botSessionCurrency=account.currency||'USD';botSessionStopReason='';$('builderSessionPL').textContent=botSessionCurrency+' 0.00';$('builderSessionPL').style.color='var(--g)';$('botStake').value=String(stake);
+ botRunning=true;botStopRequested=false;setPremiumBotControlsLocked(true);$('botToggle').disabled=true;$('botToggle').textContent='BOT RUNNING';$('botStop').disabled=false;$('botStop').textContent='STOP BOT';
  $('botDrawer').classList.remove('hidden');$('drawer').classList.add('hidden');
- let socket=null,contractSpecs=null,completedRuns=0;
+ const batchId='bot-'+Date.now().toString(36);let socket=null,contractSpecs=null,completedRuns=0,run=0;
  try{
-  for(let run=1;run<=runs&&!botStopRequested;run++){
-   let bought=null,choice=null,proposal=null,ask=NaN,payout=NaN;
+  while(!botStopRequested&&!botSessionStopReason){
+   run++;let bought=null,choice=null,proposal=null,ask=NaN,payout=NaN;
    try{
     while(!botStopRequested&&!bought){
-     if(symbol!==market||!feedReadyForTrading()||!ticks.length){
-      if(symbol!==market)subscribe(market);
-      $('signal').textContent='FEED INTERRUPTED';
-      $('reason').textContent='Run '+run+'/'+runs+' is paused only because live market data is unavailable. Automatic reconnect is active.';
-      await new Promise(resolve=>setTimeout(resolve,500));
-      continue;
-     }
-     $('signal').textContent='ANALYSING LIVE TICKS';
-     $('reason').textContent='Selecting the strongest side for '+botPair+' from the latest live market history.';
-     socket=await getManualSocket(account);
-     if(botStopRequested)break;
-     if(!contractSpecs){
-      $('signal').textContent='CHECKING CONTRACT AVAILABILITY';
-      const info=await socketMessage(socket,{contracts_for:market},'contracts_for');
-      contractSpecs=info.contracts_for?.available||[];
-     }
-     choice=adaptivePremiumSelection();
-     if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
-     const expectedContract=pairType(botPair,choice.sideIndex);
-     if(choice.contractType!==expectedContract)throw new Error('Adaptive strategy mapping mismatch. No purchase was sent.');
-     applyAdaptiveBotSelection(choice);
-     contract=choice.contractType;barrier=choice.barrier;side=choice.label;
-     botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
-     const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);
-     if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
-     const serverMin=parseTickLimit(selectedSpec.min_contract_duration)||1;
-     const serverMax=parseTickLimit(selectedSpec.max_contract_duration)||100;
-     duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));
-     $('botTicks').value=String(duration);
+     if(symbol!==market||!feedReadyForTrading()||!ticks.length){if(symbol!==market)subscribe(market);$('signal').textContent='FEED INTERRUPTED';$('reason').textContent='Session paused because live market data is unavailable. Automatic reconnect is active.';await new Promise(resolve=>setTimeout(resolve,500));continue}
+     $('signal').textContent='ANALYSING LIVE TICKS';$('reason').textContent='Selecting the strongest side for '+botPair+' from the latest live market history.';
+     socket=await getManualSocket(account);if(botStopRequested)break;
+     if(!contractSpecs){$('signal').textContent='CHECKING CONTRACT AVAILABILITY';const info=await socketMessage(socket,{contracts_for:market},'contracts_for');contractSpecs=info.contracts_for?.available||[]}
+     choice=adaptivePremiumSelection();if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
+     const expectedContract=pairType(botPair,choice.sideIndex);if(choice.contractType!==expectedContract)throw new Error('Adaptive strategy mapping mismatch. No purchase was sent.');
+     applyAdaptiveBotSelection(choice);contract=choice.contractType;barrier=choice.barrier;side=choice.label;botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
+     const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
+     const serverMin=parseTickLimit(selectedSpec.min_contract_duration)||1,serverMax=parseTickLimit(selectedSpec.max_contract_duration)||100;duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));$('botTicks').value=String(duration);
      const proposalRequest={proposal:1,amount:stake,basis:'stake',contract_type:contract,currency:account.currency||'USD',duration,duration_unit:'t',underlying_symbol:market};
      if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(barrier);
-     else if(contract==='ONETOUCH'||contract==='NOTOUCH'){
-      const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);
-      if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');
-      proposalRequest.barrier=String(barrier);
-     }
-     $('signal').textContent='REQUESTING LIVE QUOTE';
-     $('reason').textContent='Sending the selected '+side+' quote request to Deriv.';
-     const quoteMessage=await socketMessage(socket,proposalRequest,'proposal');
-     proposal=quoteMessage.proposal;
-     if(!proposal||!proposal.id)throw new Error('Deriv did not return a valid proposal.');
-     ask=Number(proposal.ask_price);payout=Number(proposal.payout);
-     if(!Number.isFinite(ask)||ask<=0||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
-     if(botStopRequested)break;
-     if(!feedReadyForTrading()){
-      $('signal').textContent='FEED INTERRUPTED';
-      $('reason').textContent='Live feed changed while the quote was being prepared. The quote will be refreshed after reconnection.';
-      continue;
-     }
-     $('signal').textContent='SENDING PURCHASE';
-     $('reason').textContent='Valid Deriv quote received. Sending the purchase request immediately.';
-     const result=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');
-     const contractId=result.buy?.contract_id;
-     if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check Transactions before retrying.');
-     bought=result;
-     addBotTradeHistory({contractId:String(contractId),batchId,run,totalRuns:runs,account:account.account_id,accountMode:selectedAccount.toUpperCase(),market,side,contract,barrier:['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract)?barrier:(contract==='ONETOUCH'||contract==='NOTOUCH'?barrier:null),stake,currency:account.currency||'USD',duration,status:'open',profit:null,buyPrice:Number(result.buy.buy_price??ask),payout,createdAt:new Date().toISOString()});
-     completedRuns++;
-     $('signal').textContent='TRADE OPEN · RUN '+run+'/'+runs;
-     $('reason').textContent=side+' · '+market+' · contract '+contractId+' · next run starts automatically after settlement.';
-     const settlementPromise=new Promise(resolve=>{
-      const timer=setTimeout(()=>{cleanup();resolve(null)},120000);
-      const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onContract)};
-      const onContract=e=>{
-       let m;try{m=JSON.parse(e.data)}catch{return}
-       if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;
-       const c=m.proposal_open_contract;
-       if(String(c.contract_id)===String(contractId)&&(c.is_sold||c.status==='sold'||c.status==='won'||c.status==='lost')){cleanup();resolve(c)}
-      };
-      socket.addEventListener('message',onContract);
-     });
-     const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');
-     const subscriptionId=subscription.subscription?.id;
-     const settled=await settlementPromise;
+     else if(contract==='ONETOUCH'||contract==='NOTOUCH'){const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');proposalRequest.barrier=String(barrier)}
+     $('signal').textContent='REQUESTING LIVE QUOTE';$('reason').textContent='Sending the selected '+side+' quote request to Deriv.';
+     const quoteMessage=await socketMessage(socket,proposalRequest,'proposal');proposal=quoteMessage.proposal;if(!proposal||!proposal.id)throw new Error('Deriv did not return a valid proposal.');
+     ask=Number(proposal.ask_price);payout=Number(proposal.payout);if(!Number.isFinite(ask)||ask<=0||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
+     if(botStopRequested)break;if(!feedReadyForTrading()){$('signal').textContent='FEED INTERRUPTED';$('reason').textContent='Live feed changed while the quote was being prepared. The quote will be refreshed after reconnection.';continue}
+     if(botStopRequested)break;$('signal').textContent='SENDING PURCHASE';$('reason').textContent='Valid Deriv quote received. Sending the purchase request immediately.';
+     const result=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');const contractId=result.buy?.contract_id;if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check Transactions before retrying.');bought=result;
+     addBotTradeHistory({contractId:String(contractId),batchId,run,account:account.account_id,accountMode:selectedAccount.toUpperCase(),market,side,contract,barrier:['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract)?barrier:(contract==='ONETOUCH'||contract==='NOTOUCH'?barrier:null),stake,currency:account.currency||'USD',duration,status:'open',profit:null,buyPrice:Number(result.buy.buy_price??ask),payout,createdAt:new Date().toISOString()});
+     completedRuns++;$('signal').textContent='TRADE OPEN · #'+run;$('reason').textContent=side+' · '+market+' · contract '+contractId+' · waiting for settlement.';
+     const settlementPromise=new Promise(resolve=>{const timer=setTimeout(()=>{cleanup();resolve(null)},120000);const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onContract)};const onContract=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;const c=m.proposal_open_contract;if(String(c.contract_id)===String(contractId)&&(c.is_sold||c.status==='sold'||c.status==='won'||c.status==='lost')){cleanup();resolve(c)}};socket.addEventListener('message',onContract)});
+     const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');const subscriptionId=subscription.subscription?.id,settled=await settlementPromise;
      if(subscriptionId&&socket.readyState===WebSocket.OPEN){try{socket.send(JSON.stringify({forget:subscriptionId,req_id:++req}))}catch{}}
      if(settled){
-      const profit=Number(settled.profit||0),status=settled.status||(profit>=0?'won':'lost');
-      updateBotTradeHistory(contractId,{status:profit>=0?'won':'lost',profit});
-      $('signal').textContent='RUN '+run+'/'+runs+' · '+status.toUpperCase();
-      $('reason').textContent=side+' settled '+(profit>=0?'+':'')+profit.toFixed(2)+' '+(account.currency||'USD')+'. Analysing the next run.';
-      loadDerivAccounts().catch(error=>console.warn('Balance refresh:',error));
-     }else{
-      updateBotTradeHistory(contractId,{status:'open',message:'Settlement pending'});
-      $('signal').textContent='SETTLEMENT PENDING';
-      $('reason').textContent='Contract '+contractId+' remains open. The bot will stop this batch rather than risk overlapping an unconfirmed trade.';
-      break;
-     }
+      const profit=Number(settled.profit);if(!Number.isFinite(profit))throw new Error('Deriv settlement did not contain a valid net profit value.');
+      updateBotTradeHistory(contractId,{status:profit>0?'won':profit<0?'lost':'sold',profit});botSessionProfit+=profit;
+      $('builderSessionPL').textContent=(botSessionProfit>=0?'+':'')+botSessionProfit.toFixed(2)+' '+botSessionCurrency;$('builderSessionPL').style.color=botSessionProfit>=0?'var(--g)':'var(--r)';
+      $('signal').textContent='TRADE SETTLED · '+(profit>=0?'WIN':'LOSS');$('reason').textContent=side+' settled '+(profit>=0?'+':'')+profit.toFixed(2)+' '+botSessionCurrency+'. Session net P/L: '+botSessionProfit.toFixed(2)+'.';loadDerivAccounts().catch(error=>console.warn('Balance refresh:',error));
+      if(botSessionProfit>=takeProfit){botSessionStopReason='PROFIT TARGET REACHED';botStopRequested=true}else if(botSessionProfit<=-stopLoss){botSessionStopReason='STOP LOSS REACHED';botStopRequested=true}
+     }else{updateBotTradeHistory(contractId,{status:'open',message:'Settlement pending'});$('signal').textContent='SETTLEMENT PENDING';$('reason').textContent='Contract '+contractId+' remains open. The Bot stopped to avoid overlapping an unconfirmed trade.';botStopRequested=true;botSessionStopReason='SETTLEMENT PENDING';break}
     }
     if(!bought&&botStopRequested)break;
-   }catch(error){
-    $('signal').textContent='BOT ERROR · RUN '+run;
-    $('reason').textContent=error.message;
-    addBotTradeHistory({contractId:'—',batchId,run,totalRuns:runs,market,side,contract,stake,currency:account.currency||'USD',duration,status:'error',message:error.message,createdAt:new Date().toISOString()});
-    break;
-   }
+   }catch(error){$('signal').textContent='BOT ERROR · TRADE '+run;$('reason').textContent=error.message;addBotTradeHistory({contractId:'—',batchId,run,market,side,contract,stake,currency:account.currency||'USD',duration,status:'error',message:error.message,createdAt:new Date().toISOString()});botStopRequested=true;botSessionStopReason='BOT ERROR';break}
   }
  }finally{
   botRunning=false;setPremiumBotControlsLocked(false);updateBotBarrierVisibility();botActiveConfig=null;
-  const wasStopped=botStopRequested;botStopRequested=false;
-  $('botToggle').disabled=false;$('botToggle').textContent='START BOT';
-  $('botStop').disabled=true;$('botStop').textContent='STOP BOT';
-  if(wasStopped){$('signal').textContent='BOT STOPPED';$('reason').textContent='No new trades will start. Any purchase already confirmed by Deriv remains open until it settles.'}
-  else if(completedRuns===runs){$('signal').textContent='BATCH COMPLETE';$('reason').textContent=completedRuns+' run(s) completed. Start another batch whenever you are ready.'}
-  else if(completedRuns>0){$('signal').textContent='BATCH ENDED · '+completedRuns+'/'+runs;$('reason').textContent='Completed '+completedRuns+' run(s). Review the trade history for the final result.'}
-  await loadDerivAccounts();renderBotTradeHistory();
-  const activeTarget=$('manual').classList.contains('hidden')?($('builderMarket').value||$('botMarket').value):$('manualMarket').value;
-  if(activeTarget&&activeTarget!==symbol)subscribe(activeTarget);
+  const wasStopped=botStopRequested,stopReason=botSessionStopReason;botStopRequested=false;$('botToggle').disabled=false;$('botToggle').textContent='START BOT · DEMO';$('botStop').disabled=true;$('botStop').textContent='STOP BOT';
+  if(stopReason==='PROFIT TARGET REACHED'){$('signal').textContent='PROFIT TARGET REACHED';$('reason').textContent='Session net profit reached '+takeProfit.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}
+  else if(stopReason==='STOP LOSS REACHED'){$('signal').textContent='STOP LOSS REACHED';$('reason').textContent='Session net loss reached '+stopLoss.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}
+  else if(stopReason==='SETTLEMENT PENDING'){$('signal').textContent='SETTLEMENT PENDING'}
+  else if(wasStopped){$('signal').textContent='BOT STOPPED';$('reason').textContent='No new trades will start. Any purchase already confirmed by Deriv remains open until it settles.'}
+  else if(stopReason==='BOT ERROR'){$('signal').textContent='BOT ERROR'}
+  await loadDerivAccounts();renderBotTradeHistory();const activeTarget=$('manual').classList.contains('hidden')?($('builderMarket').value||$('botMarket').value):$('manualMarket').value;if(activeTarget&&activeTarget!==symbol)subscribe(activeTarget);
  }
 }
 
