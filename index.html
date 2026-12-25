@@ -994,39 +994,63 @@ async function runPremiumBot(){
      }
      choice=adaptivePremiumSelection();
      if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
-     const expectedContract=pairType(botPair,choice.sideIndex);
-     if(!expectedContract||choice.contractType!==expectedContract)throw new Error('Strategy safety check blocked a mismatched contract. Selected '+botPair+' but the adaptive engine returned '+choice.contractType+'. No purchase was sent.');
-     applyAdaptiveBotSelection(choice);
-     contract=expectedContract;barrier=choice.barrier;side=choice.label;
-     botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
-     const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);
-     if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
-     const serverMin=parseTickLimit(selectedSpec.min_contract_duration)||1;
-     const serverMax=parseTickLimit(selectedSpec.max_contract_duration)||100;
-     duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));
-     $('botTicks').value=String(duration);
-     const proposalRequest={proposal:1,amount:stake,basis:'stake',contract_type:contract,currency:account.currency||'USD',duration,duration_unit:'t',underlying_symbol:market};
-     if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(barrier);
-     else if(contract==='ONETOUCH'||contract==='NOTOUCH'){
-      const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);
-      if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');
-      proposalRequest.barrier=String(barrier);
+     if(choice.contractType!==pairType(botPair,choice.sideIndex))throw new Error('Strategy mapping mismatch. No purchase was sent.');
+     barrier=choice.barrier;
+     const sideNames=botNamesFor(botPair),sideChecks=[];
+     $('signal').textContent='COMPARING BOTH SIDES';
+     $('reason').textContent='Testing both '+sideNames[0]+' and '+sideNames[1]+' against unseen historical outcomes and separate live Deriv quotes.';
+     for(let sideIndex=0;sideIndex<2&&!botStopRequested;sideIndex++){
+      const candidateType=pairType(botPair,sideIndex);
+      if(!candidateType)continue;
+      const prediction=premiumBotPrediction(candidateType,barrier);
+      const hitRate=Number(prediction?.holdoutRate);
+      if(prediction?.side==='WAIT'||!Number.isFinite(hitRate)){
+       sideChecks.push(sideNames[sideIndex]+': validation not passed');
+       continue;
+      }
+      const candidateSpec=contractSpecs.find(item=>item.contract_type===candidateType);
+      if(!candidateSpec){sideChecks.push(sideNames[sideIndex]+': contract unavailable');continue}
+      const candidateMin=parseTickLimit(candidateSpec.min_contract_duration)||1;
+      const candidateMax=parseTickLimit(candidateSpec.max_contract_duration)||100;
+      const candidateDuration=Math.max(candidateMin,Math.min(candidateMax,Math.round(duration)));
+      const request={proposal:1,amount:stake,basis:'stake',contract_type:candidateType,currency:account.currency||'USD',duration:candidateDuration,duration_unit:'t',underlying_symbol:market};
+      if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(candidateType))request.barrier=String(barrier);
+      else if(candidateType==='ONETOUCH'||candidateType==='NOTOUCH'){
+       const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);
+       if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0){sideChecks.push(sideNames[sideIndex]+': invalid Touch barrier');continue}
+       request.barrier=String(barrier);
+      }
+      try{
+       const quoteResult=await socketMessage(socket,request,'proposal');
+       const candidateProposal=quoteResult.proposal;
+       const candidateAsk=Number(candidateProposal?.ask_price),candidatePayout=Number(candidateProposal?.payout);
+       if(!candidateProposal?.id||!Number.isFinite(candidateAsk)||candidateAsk<=0||!Number.isFinite(candidatePayout)||candidatePayout<=0){sideChecks.push(sideNames[sideIndex]+': invalid live quote');continue}
+       const breakEven=candidateAsk/candidatePayout*100;
+       const edge=hitRate-breakEven-3;
+       sideChecks.push(sideNames[sideIndex]+': holdout '+hitRate.toFixed(1)+'% · break-even '+breakEven.toFixed(1)+'% · safety edge '+edge.toFixed(1)+' pp');
+       if(edge>0&&(!proposal||edge>Number(choice.payoutEdge??-Infinity))){
+        choice={...choice,sideIndex,contractType:candidateType,label:sideNames[sideIndex],score:edge/100,holdoutRate:hitRate,payoutEdge:edge};
+        proposal=candidateProposal;ask=candidateAsk;payout=candidatePayout;contract=candidateType;duration=candidateDuration;side=sideNames[sideIndex];
+       }
+      }catch(quoteError){sideChecks.push(sideNames[sideIndex]+': quote failed · '+quoteError.message)}
      }
-     $('signal').textContent='REQUESTING LIVE QUOTE';
-     $('reason').textContent='Sending the selected '+side+' quote request to Deriv.';
-     const quoteMessage=await socketMessage(socket,proposalRequest,'proposal');
-     proposal=quoteMessage.proposal;
-     if(!proposal||!proposal.id)throw new Error('Deriv did not return a valid proposal.');
-     ask=Number(proposal.ask_price);payout=Number(proposal.payout);
-     if(!Number.isFinite(ask)||ask<=0||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
+     if(botStopRequested)break;
+     if(!proposal||!choice||!Number.isFinite(Number(choice.payoutEdge))||choice.payoutEdge<=0){
+      throw new Error('NO TRADE · neither side passed validation and the live payout safety gate. '+sideChecks.join(' | '));
+     }
+     if(choice.contractType!==pairType(botPair,choice.sideIndex))throw new Error('Selected side does not match the chosen strategy. No purchase was sent.');
+     applyAdaptiveBotSelection(choice);
+     barrier=choice.barrier;
+     $('botTicks').value=String(duration);
+     botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
      if(botStopRequested)break;
      if(!feedReadyForTrading()){
       $('signal').textContent='FEED INTERRUPTED';
-      $('reason').textContent='Live feed changed while the quote was being prepared. The quote will be refreshed after reconnection.';
+      $('reason').textContent='Live feed changed while both quotes were being compared. Quotes discarded; the Bot will reanalyse after reconnection.';
       continue;
      }
      $('signal').textContent='SENDING PURCHASE';
-     $('reason').textContent='Valid Deriv quote received. Sending the purchase request immediately.';
+     $('reason').textContent='Selected '+side+' after comparing both sides. '+sideChecks.join(' | ')+'. Sending the approved quote.';
      const result=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');
      const contractId=result.buy?.contract_id;
      if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check Transactions before retrying.');
