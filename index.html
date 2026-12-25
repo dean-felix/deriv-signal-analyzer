@@ -274,7 +274,7 @@ function adaptivePremiumSelection(){
  const digitRate=(arr,test)=>arr.length?arr.filter(test).length/arr.length:0;
  const blendedDigitRate=test=>.6*digitRate(recentDigits,test)+.4*digitRate(digitList,test);
  let sideIndex=0,barrier=pair==='TOUCH'?botTouchOffset():Number($('botBarrier').value),contractType='',score=0,method='rolling live-tick statistics';
- const blendModelEdge=(type,b,edge,base)=>{if(n<320)return edge;try{const p=premiumBotPrediction(type,b);const value=Number.isFinite(Number(p.holdoutRate))?Number(p.holdoutRate):Number(p.strength);if(Number.isFinite(value)){method='live distribution blended with contextual walk-forward history';return .55*edge+.45*(value/100-base)}}catch(error){console.warn('Digit model fallback:',error)}return edge};
+ const blendModelEdge=(type,b,edge,base)=>{if(n<320)return edge;try{const p=premiumBotPrediction(type,b);if(p&&p.side!=='WAIT'&&Number.isFinite(Number(p.holdoutRate))){method='live distribution blended with confirmed contextual walk-forward history';return .55*edge+.45*(Number(p.holdoutRate)/100-base)}}catch(error){console.warn('Digit model fallback:',error)}return edge};
  const select=(side,b,edge,label,why)=>{sideIndex=side;barrier=b;contractType=pairType(pair,side);score=edge;method=why;return {sideIndex,barrier,contractType,label,score,method}};
  if(pair==='DIGITOVER'&&botBarrierMode==='auto'){
   let best=null;
@@ -337,8 +337,8 @@ function adaptivePremiumSelection(){
  if(n>=320){
   try{
    const a=premiumBotPrediction(typeLeft,barrier),b=premiumBotPrediction(typeRight,barrier);
-   const av=Number.isFinite(Number(a.holdoutRate))?Number(a.holdoutRate):Number(a.strength);
-   const bv=Number.isFinite(Number(b.holdoutRate))?Number(b.holdoutRate):Number(b.strength);
+   const av=a?.side!=='WAIT'&&Number.isFinite(Number(a?.holdoutRate))?Number(a.holdoutRate):NaN;
+   const bv=b?.side!=='WAIT'&&Number.isFinite(Number(b?.holdoutRate))?Number(b.holdoutRate):NaN;
    if(Number.isFinite(av))leftEdge=.6*leftEdge+.4*(av/100-.5);
    if(Number.isFinite(bv))rightEdge=.6*rightEdge+.4*(bv/100-.5);
    method='rolling price outcomes blended with walk-forward history';
@@ -648,8 +648,8 @@ function renderBotTradeHistory(){
   ...chartTradeHistory.map(t=>({...t,source:'CHART',accountMode:t.accountMode||'DEMO',label:t.side+' · '+(t.contract||'CHART')}))
  ].sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));
  if(!rows.length){host.textContent='No trades yet. Manual, Chart and Premium Bot results will appear here.';return}
- const open=rows.filter(t=>t.status==='open').length,settled=rows.filter(t=>t.status==='won'||t.status==='lost'),net=settled.reduce((sum,t)=>sum+Number(t.profit||0),0);
- host.innerHTML='<div class="bot-history-summary"><span>Trades <b>'+rows.length+'</b></span><span>Open <b>'+open+'</b></span><span>Total settled P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span></div><div class="history-list">'+rows.map(t=>{
+ const open=rows.filter(t=>t.status==='open').length,settled=rows.filter(t=>t.status==='won'||t.status==='lost'),net=settled.reduce((sum,t)=>sum+Number(t.profit||0),0);const tradeCount=rows.filter(t=>t.status!=='error'&&t.contractId&&t.contractId!=='—').length;
+ host.innerHTML='<div class="bot-history-summary"><span>Trades <b>'+tradeCount+'</b></span><span>Open <b>'+open+'</b></span><span>Total settled P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span></div><div class="history-list">'+rows.map(t=>{
   const done=t.status==='won'||t.status==='lost',profit=Number(t.profit||0),cls=profit>0?'positive':profit<0?'negative':'',result=done?(profit>0?'PROFIT':profit<0?'LOSS':'BREAK EVEN'):t.status==='open'?'OPEN':String(t.status||'PENDING').toUpperCase(),value=done?('P/L '+(profit>=0?'+':'')+profit.toFixed(2)+' '+escapeHistoryText(t.currency||'')):(t.status==='open'?'Awaiting settlement':escapeHistoryText(t.message||'')),stake=Number(t.stake||0),duration=t.duration??'—';
   return '<article class="history-item '+(t.status==='open'?'bot-run-open':t.status==='error'?'bot-run-error':'')+'"><div class="history-top"><span>'+escapeHistoryText(t.source)+' · '+escapeHistoryText(t.label)+'</span><span class="history-profit '+(done?cls:'')+'">'+result+(value?' · '+value:'')+'</span></div><div class="history-meta">'+escapeHistoryText(t.market||'—')+' · '+escapeHistoryText(t.accountMode||'—')+' · Stake '+escapeHistoryText(t.currency||'')+' '+stake.toFixed(2)+' · '+escapeHistoryText(duration)+' tick(s)<br>Contract '+escapeHistoryText(t.contractId||'—')+' · '+new Date(t.createdAt||Date.now()).toLocaleString()+'</div></article>'
  }).join('')+'</div>';
@@ -994,63 +994,39 @@ async function runPremiumBot(){
      }
      choice=adaptivePremiumSelection();
      if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
-     if(choice.contractType!==pairType(botPair,choice.sideIndex))throw new Error('Strategy mapping mismatch. No purchase was sent.');
-     barrier=choice.barrier;
-     const sideNames=botNamesFor(botPair),sideChecks=[];
-     $('signal').textContent='COMPARING BOTH SIDES';
-     $('reason').textContent='Testing both '+sideNames[0]+' and '+sideNames[1]+' against unseen historical outcomes and separate live Deriv quotes.';
-     for(let sideIndex=0;sideIndex<2&&!botStopRequested;sideIndex++){
-      const candidateType=pairType(botPair,sideIndex);
-      if(!candidateType)continue;
-      const prediction=premiumBotPrediction(candidateType,barrier);
-      const hitRate=Number(prediction?.holdoutRate);
-      if(prediction?.side==='WAIT'||!Number.isFinite(hitRate)){
-       sideChecks.push(sideNames[sideIndex]+': validation not passed');
-       continue;
-      }
-      const candidateSpec=contractSpecs.find(item=>item.contract_type===candidateType);
-      if(!candidateSpec){sideChecks.push(sideNames[sideIndex]+': contract unavailable');continue}
-      const candidateMin=parseTickLimit(candidateSpec.min_contract_duration)||1;
-      const candidateMax=parseTickLimit(candidateSpec.max_contract_duration)||100;
-      const candidateDuration=Math.max(candidateMin,Math.min(candidateMax,Math.round(duration)));
-      const request={proposal:1,amount:stake,basis:'stake',contract_type:candidateType,currency:account.currency||'USD',duration:candidateDuration,duration_unit:'t',underlying_symbol:market};
-      if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(candidateType))request.barrier=String(barrier);
-      else if(candidateType==='ONETOUCH'||candidateType==='NOTOUCH'){
-       const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);
-       if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0){sideChecks.push(sideNames[sideIndex]+': invalid Touch barrier');continue}
-       request.barrier=String(barrier);
-      }
-      try{
-       const quoteResult=await socketMessage(socket,request,'proposal');
-       const candidateProposal=quoteResult.proposal;
-       const candidateAsk=Number(candidateProposal?.ask_price),candidatePayout=Number(candidateProposal?.payout);
-       if(!candidateProposal?.id||!Number.isFinite(candidateAsk)||candidateAsk<=0||!Number.isFinite(candidatePayout)||candidatePayout<=0){sideChecks.push(sideNames[sideIndex]+': invalid live quote');continue}
-       const breakEven=candidateAsk/candidatePayout*100;
-       const edge=hitRate-breakEven-3;
-       sideChecks.push(sideNames[sideIndex]+': holdout '+hitRate.toFixed(1)+'% · break-even '+breakEven.toFixed(1)+'% · safety edge '+edge.toFixed(1)+' pp');
-       if(edge>0&&(!proposal||edge>Number(choice.payoutEdge??-Infinity))){
-        choice={...choice,sideIndex,contractType:candidateType,label:sideNames[sideIndex],score:edge/100,holdoutRate:hitRate,payoutEdge:edge};
-        proposal=candidateProposal;ask=candidateAsk;payout=candidatePayout;contract=candidateType;duration=candidateDuration;side=sideNames[sideIndex];
-       }
-      }catch(quoteError){sideChecks.push(sideNames[sideIndex]+': quote failed · '+quoteError.message)}
-     }
-     if(botStopRequested)break;
-     if(!proposal||!choice||!Number.isFinite(Number(choice.payoutEdge))||choice.payoutEdge<=0){
-      throw new Error('NO TRADE · neither side passed validation and the live payout safety gate. '+sideChecks.join(' | '));
-     }
-     if(choice.contractType!==pairType(botPair,choice.sideIndex))throw new Error('Selected side does not match the chosen strategy. No purchase was sent.');
+     const expectedContract=pairType(botPair,choice.sideIndex);
+     if(choice.contractType!==expectedContract)throw new Error('Adaptive strategy mapping mismatch. No purchase was sent.');
      applyAdaptiveBotSelection(choice);
-     barrier=choice.barrier;
-     $('botTicks').value=String(duration);
+     contract=choice.contractType;barrier=choice.barrier;side=choice.label;
      botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
+     const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);
+     if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
+     const serverMin=parseTickLimit(selectedSpec.min_contract_duration)||1;
+     const serverMax=parseTickLimit(selectedSpec.max_contract_duration)||100;
+     duration=Math.max(serverMin,Math.min(serverMax,Math.round(duration)));
+     $('botTicks').value=String(duration);
+     const proposalRequest={proposal:1,amount:stake,basis:'stake',contract_type:contract,currency:account.currency||'USD',duration,duration_unit:'t',underlying_symbol:market};
+     if(['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract))proposalRequest.barrier=String(barrier);
+     else if(contract==='ONETOUCH'||contract==='NOTOUCH'){
+      const latest=Number(ticks.at(-1)?.quote),target=latest+Number(barrier);
+      if(!Number.isFinite(latest)||!Number.isFinite(target)||target<=0)throw new Error('Invalid Touch barrier: choose a signed distance that keeps the target price above zero.');
+      proposalRequest.barrier=String(barrier);
+     }
+     $('signal').textContent='REQUESTING LIVE QUOTE';
+     $('reason').textContent='Sending the selected '+side+' quote request to Deriv.';
+     const quoteMessage=await socketMessage(socket,proposalRequest,'proposal');
+     proposal=quoteMessage.proposal;
+     if(!proposal||!proposal.id)throw new Error('Deriv did not return a valid proposal.');
+     ask=Number(proposal.ask_price);payout=Number(proposal.payout);
+     if(!Number.isFinite(ask)||ask<=0||!Number.isFinite(payout)||payout<=0)throw new Error('Deriv returned an invalid quote.');
      if(botStopRequested)break;
      if(!feedReadyForTrading()){
       $('signal').textContent='FEED INTERRUPTED';
-      $('reason').textContent='Live feed changed while both quotes were being compared. Quotes discarded; the Bot will reanalyse after reconnection.';
+      $('reason').textContent='Live feed changed while the quote was being prepared. The quote will be refreshed after reconnection.';
       continue;
      }
      $('signal').textContent='SENDING PURCHASE';
-     $('reason').textContent='Selected '+side+' after comparing both sides. '+sideChecks.join(' | ')+'. Sending the approved quote.';
+     $('reason').textContent='Valid Deriv quote received. Sending the purchase request immediately.';
      const result=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');
      const contractId=result.buy?.contract_id;
      if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check Transactions before retrying.');
