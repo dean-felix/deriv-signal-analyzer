@@ -976,7 +976,19 @@ async function runMarketScanner(){
    $('marketScannerStart').disabled=true;$('marketScannerStart').textContent='RETRYING…';$('marketScannerStop').disabled=false;
    marketScannerState.retryTimer=setTimeout(()=>{marketScannerState.retryTimer=null;if(marketScannerState.autoStart)startMarketScanner()},15000);
   }
-  if(botRunning&&!botStopRequested&&marketScannerState.backgroundEnabled&&!marketScannerState.backgroundTimer){marketScannerState.backgroundTimer=setTimeout(()=>{marketScannerState.backgroundTimer=null;if(botRunning&&!botStopRequested&&!marketScannerState.running){marketScannerState.running=true;runMarketScanner()}},30000)}
+  if(marketScannerState.backgroundEnabled&&!marketScannerState.backgroundTimer){
+   $('marketScannerStop').disabled=false;
+   $('marketScannerStart').disabled=true;
+   $('marketScannerStart').textContent='AUTO SCAN ON';
+   $('marketScannerStatus').textContent=$('marketScannerStatus').textContent+' · NEXT SCAN IN 30s';
+   marketScannerState.backgroundTimer=setTimeout(()=>{
+    marketScannerState.backgroundTimer=null;
+    if(marketScannerState.backgroundEnabled&&!marketScannerState.running&&!marketScannerState.busy){
+     marketScannerState.running=true;
+     runMarketScanner();
+    }
+   },30000);
+  }
   if(autoStartAfterScan){
    setTimeout(async()=>{
     if(botRunning){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='The current Premium Bot session is active. Stop it before applying a newly scanned market.';return}
