@@ -1,0 +1,73 @@
+name: Build Deriv Trade Desk Android APK
+
+on:
+  push:
+    branches: ["android-apk-packaging"]
+    paths:
+      - "android-wrapper/**"
+      - "index.html"
+      - "icon.svg"
+      - "manifest.webmanifest"
+      - "sw.js"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: android-wrapper/package.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android wrapper dependencies
+        working-directory: android-wrapper
+        run: npm install --no-audit --no-fund
+
+      - name: Bundle the existing Deriv app without changing its source
+        working-directory: android-wrapper
+        run: |
+          mkdir -p www
+          cp ../index.html www/index.html
+          cp ../icon.svg www/icon.svg
+          cp ../manifest.webmanifest www/manifest.webmanifest
+          cp ../sw.js www/sw.js
+
+      - name: Generate native Android project
+        working-directory: android-wrapper
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Build installable debug APK
+        working-directory: android-wrapper/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: deriv-trade-desk-android-debug
+          path: android-wrapper/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
