@@ -285,6 +285,7 @@ function adaptivePremiumSelection(){
   return weight?total/weight:.5;
  };
  const blendedDigitRate=test=>weightedRate(digitList,test);
+ if(pair==='DIGITOVER'&&botBarrierMode==='auto'&&n<100)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · INSUFFICIENT LIVE DATA',score:-1,method:'Waiting for at least 100 live ticks before comparing barriers'};
  const momentum=(values,span=30)=>{
   if(values.length<Math.min(span,8)*2)return 0;
   const recent=values.slice(-span),prior=values.slice(-2*span,-span);
@@ -301,10 +302,10 @@ function adaptivePremiumSelection(){
    const probability=blendedDigitRate(c.hit),recent=digitList.slice(-30),prior=digitList.slice(-130,-30);
    const recentRate=recent.length?recent.filter(c.hit).length/recent.length:probability,priorRate=prior.length?prior.filter(c.hit).length/prior.length:probability;
    const momentum=recentRate-priorRate,edge=probability-c.base,score=edge+momentum*.20;
-   
+   if(edge<=0||momentum<-.02)continue;
    if(!best||score>best.score)best={...c,edge,score,momentum,probability};
   }
-  if(!best)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · INSUFFICIENT LIVE DATA',score:-1,method:'Waiting for enough live ticks to compare barriers'};
+  if(!best)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · NO VALIDATED BARRIER',score:-1,method:'No barrier currently shows positive historical edge with acceptable recent momentum'};
   return {...select(best.side,best.b,best.score,best.label,'preferred barriers · weighted live probability + ticker momentum'),estimatedProbability:best.probability,momentum:best.momentum};
  }
  if(pair==='DIGITMATCH'&&botBarrierMode==='auto'){
@@ -1116,7 +1117,7 @@ async function runPremiumBot(){
    }catch(error){$('signal').textContent='BOT ERROR · TRADE '+run;$('reason').textContent=error.message;addBotTradeHistory({contractId:'—',batchId,run,market,side,contract,stake,currency:account.currency||'USD',duration,status:'error',message:error.message,createdAt:new Date().toISOString()});botStopRequested=true;botSessionStopReason='BOT ERROR';break}
   }
  }finally{
-  botRunning=false;if(marketScannerState.backgroundTimer){clearTimeout(marketScannerState.backgroundTimer);marketScannerState.backgroundTimer=null}setPremiumBotControlsLocked(false);updateBotBarrierVisibility();botActiveConfig=null;
+  botRunning=false;setPremiumBotControlsLocked(false);updateBotBarrierVisibility();botActiveConfig=null;
   const wasStopped=botStopRequested,stopReason=botSessionStopReason;botStopRequested=false;$('botToggle').disabled=false;$('botToggle').textContent='START BOT · DEMO';$('botStop').disabled=true;$('botStop').textContent='STOP BOT';
   if(stopReason==='PROFIT TARGET REACHED'){$('signal').textContent='PROFIT TARGET REACHED';$('reason').textContent='Session net profit reached '+takeProfit.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}
   else if(stopReason==='STOP LOSS REACHED'){$('signal').textContent='STOP LOSS REACHED';$('reason').textContent='Session net loss reached '+stopLoss.toFixed(2)+' '+botSessionCurrency+'. '+completedRuns+' trade(s) settled.'}else if(stopReason==='PROFIT PROTECTED'){$('signal').textContent='PROFIT PROTECTED';$('reason').textContent='Session profit retraced to the protected level of '+protectedSessionProfit.toFixed(2)+' '+botSessionCurrency+'. No new trade was started.'}
