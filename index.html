@@ -894,6 +894,23 @@ function scannerRequest(socket,request,expected,timeoutMs=18000){
   try{socket.send(JSON.stringify({...request,req_id:id}))}catch(error){cleanup();reject(error)}
  });
 }
+function scannerTradePerformance(symbol,barrier){
+ const rows=botTradeHistory.filter(t=>t.market===symbol&&t.contract==='DIGITOVER'&&Number(t.barrier)===Number(barrier)&&['won','lost','sold'].includes(t.status)&&Number.isFinite(Number(t.profit))).sort((a,b)=>new Date(a.createdAt||0)-new Date(b.createdAt||0));
+ const sample=rows.slice(-50),n=sample.length;
+ if(!n)return {count:0,ready:false,adjustment:0,label:'No settled history'};
+ const wins=sample.filter(t=>Number(t.profit)>0).length,net=sample.reduce((sum,t)=>sum+Number(t.profit),0),stake=sample.reduce((sum,t)=>sum+Math.max(0,Number(t.stake)||0),0);
+ const grossWin=sample.reduce((sum,t)=>sum+Math.max(0,Number(t.profit)),0),grossLoss=sample.reduce((sum,t)=>sum+Math.max(0,-Number(t.profit)),0);
+ let losingStreak=0;for(let i=sample.length-1;i>=0&&Number(sample[i].profit)<0;i--)losingStreak++;
+ if(n<20)return {count:n,ready:false,adjustment:0,label:'Learning · '+n+'/20 trades'};
+ const winRate=wins/n,profitFactor=grossLoss>0?grossWin/grossLoss:(grossWin>0?2:1),netReturn=stake>0?net/stake:0;
+ const raw=(Math.max(-1,Math.min(1,profitFactor-1))*.018)+(Math.max(-1,Math.min(1,netReturn))*.018)-(Math.min(losingStreak,5)*.004);
+ const confidence=Math.min(1,n/30),adjustment=Math.max(-.04,Math.min(.04,raw*confidence));
+ return {count:n,ready:true,adjustment,net,winRate,profitFactor,losingStreak,label:(net>=0?'+':'')+net.toFixed(2)+' net · '+(winRate*100).toFixed(0)+'% wins · '+n+' trades'};
+}
+function scannerApplyTradeLearning(candidate){
+ const performance=scannerTradePerformance(candidate.symbol,candidate.barrier);
+ return {...candidate,liveScore:candidate.score,tradePerformance:performance,score:candidate.score+performance.adjustment};
+}
 async function runMarketScanner(){
  if(marketScannerState.busy||!marketScannerState.running)return;
  marketScannerState.busy=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStart').disabled=true;$('marketScannerBest').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerSummary').textContent='Connecting to Deriv and validating preferred Over / Under contracts…';
@@ -918,14 +935,17 @@ async function runMarketScanner(){
    for(const item of results){
     if(item.error){failures++;lastFailure=item.name+': '+(item.error?.message||String(item.error));continue}
     evaluated++;const result=item.result;
-    if(Number.isFinite(result.score)&&(!closest||result.score>closest.score))closest={symbol:item.symbol,name:item.name,...result};
-    if(result.eligible&&(!best||result.score>best.score))best={symbol:item.symbol,name:item.name,...result};
+    if(Number.isFinite(result.score)){
+     const ranked=scannerApplyTradeLearning({symbol:item.symbol,name:item.name,...result});
+     if(!closest||ranked.score>closest.score)closest=ranked;
+     if(result.eligible&&(!best||ranked.score>best.score))best=ranked;
+    }
    }
   }
   if(marketScannerState.running){
    if(best){
     $('marketScannerBest').textContent=best.name;
-    $('marketScannerSummary').textContent=best.choice+' · validation '+(best.observed*100).toFixed(1)+'% vs '+(best.baseline*100).toFixed(1)+'% baseline · momentum '+(best.momentum>=0?'+':'')+(best.momentum*100).toFixed(1)+' pp. DEMO bot will use this market.';
+    $('marketScannerSummary').textContent=best.choice+' · validation '+(best.observed*100).toFixed(1)+'% vs '+(best.baseline*100).toFixed(1)+'% baseline · momentum '+(best.momentum>=0?'+':'')+(best.momentum*100).toFixed(1)+' pp · '+(best.tradePerformance?.label||'No settled history')+(best.tradePerformance?.ready?' · history-adjusted ranking':' · needs 20 settled trades for history weighting')+'. DEMO bot will use this market.';
     $('marketScannerStatus').textContent='FAVOURABLE MARKET FOUND';
     $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
     scannerExecutionSelection={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score,observed:best.observed,baseline:best.baseline,momentum:best.momentum};
