@@ -828,37 +828,25 @@ async function executeMatchesProCandidate(candidate){
 
 function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
-const marketScannerState={running:false,busy:false,socket:null,requestId:700000};
+let scannerExecutionSelection=null;
+const marketScannerState={running:false,busy:false,socket:null,requestId:700000,autoStart:false,retryTimer:null};
 const scannerFamilyName=pair=>({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair;
 function scannerDigit(price,pip){return Number(Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2))).replace('.','').slice(-1))}
 function scannerEvaluate(prices,pip,pair,duration){
  const clean=prices.map(Number).filter(Number.isFinite),n=clean.length;
  if(n<500)return {eligible:false,reason:'Insufficient history'};
- const digits=clean.map(v=>scannerDigit(v,pip)).slice(-1000);let best={edge:-1,choice:'',observed:0,baseline:0};
- const rate=test=>digits.filter(test).length/digits.length,consider=(choice,observed,baseline)=>{const edge=observed-baseline;if(edge>best.edge)best={edge,choice,observed,baseline}};
- if(pair==='DIGITOVER'){
-  for(let b=0;b<=8;b++)consider('Over '+b,rate(x=>x>b),(9-b)/10);
-  for(let b=1;b<=9;b++)consider('Under '+b,rate(x=>x<b),b/10);
- }else if(pair==='DIGITMATCH'){
-  for(let b=0;b<=9;b++){const p=rate(x=>x===b);consider('Matches '+b,p,.1);consider('Differs '+b,1-p,.9)}
- }else if(pair==='DIGITEVEN'){const p=rate(x=>x%2===0);consider('Even',p,.5);consider('Odd',1-p,.5)}
- else{
-  const len=Math.max(1,Math.min(100,Math.round(duration||1))),total=Math.min(900,clean.length-len-1);
-  if(total<300)return {eligible:false,reason:'Insufficient completed paths'};
-  let up=0,down=0,valid=0;const distance=Math.abs(Number($('botTouchBarrier')?.value)||1);
-  for(let i=0;i<total;i++){const base=clean[i],w=clean.slice(i+1,i+len+1);if(w.length!==len)continue;
-   if(pair==='ONLYUP'){if(w.every((v,j)=>v>(j?w[j-1]:base)))up++;if(w.every((v,j)=>v<(j?w[j-1]:base)))down++}
-   else if(pair==='TOUCH'){if(w.some(v=>v>=base+distance))up++;if(w.some(v=>v<=base-distance))down++}
-   else if(pair==='ASIAN'){const avg=w.reduce((a,b)=>a+b,0)/w.length;if(avg>base)up++;if(avg<base)down++}
-   else{if(w.at(-1)>base)up++;if(w.at(-1)<base)down++}valid++;
-  }
-  if(valid<300)return {eligible:false,reason:'Insufficient completed paths'};
-  if(pair==='TOUCH'){const above=$('botTouchPlus')?.classList.contains('chosen');const p=above?up/valid:down/valid;consider(above?'Touch above':'Touch below',p,.5);consider('No Touch',1-p,.5)}
-  else if(pair==='ONLYUP'){consider('Only Ups',up/valid,.5);consider('Only Downs',down/valid,.5)}
-  else if(pair==='ASIAN'){consider('Asian Up',up/valid,.5);consider('Asian Down',down/valid,.5)}
-  else{consider('Rise',up/valid,.5);consider('Fall',down/valid,.5)}
+ const digits=clean.map(v=>scannerDigit(v,pip)),split=Math.floor(digits.length*.70),train=digits.slice(0,split),test=digits.slice(split);
+ if(train.length<300||test.length<150)return {eligible:false,reason:'Insufficient validation sample'};
+ const candidates=[{choice:'Over 2',barrier:2,sideIndex:0,hit:d=>d>2,baseline:.70},{choice:'Over 3',barrier:3,sideIndex:0,hit:d=>d>3,baseline:.60},{choice:'Over 4',barrier:4,sideIndex:0,hit:d=>d>4,baseline:.50},{choice:'Under 7',barrier:7,sideIndex:1,hit:d=>d<7,baseline:.70},{choice:'Under 8',barrier:8,sideIndex:1,hit:d=>d<8,baseline:.80},{choice:'Under 9',barrier:9,sideIndex:1,hit:d=>d<9,baseline:.90}];
+ const rate=(a,fn)=>a.filter(fn).length/a.length;
+ let best=null;
+ for(const c of candidates){
+  const trainRate=rate(train,c.hit),observed=rate(test,c.hit),prior=rate(test.slice(0,Math.max(1,test.length-30)),c.hit),recent=rate(test.slice(-30),c.hit);
+  const trainEdge=trainRate-c.baseline,edge=observed-c.baseline,momentum=recent-prior,score=edge+momentum*.20;
+  if(trainEdge<.01||edge<.01||momentum<-.02)continue;
+  if(!best||score>best.score)best={...c,observed,baseline:c.baseline,trainRate,trainEdge,edge,momentum,score};
  }
- return {...best,eligible:best.edge>=.03,n,reason:best.edge>=.03?'Historical edge cleared the minimum threshold':'No sufficiently strong historical edge'};
+ return best?{...best,eligible:best.score>=.02,n,reason:'Walk-forward validation and recent momentum passed'}:{eligible:false,n,reason:'No preferred barrier passed validation and momentum checks'};
 }
 function scannerRequest(socket,request,expected,timeoutMs=18000){
  return new Promise((resolve,reject)=>{const id=++marketScannerState.requestId;
@@ -872,40 +860,64 @@ function scannerRequest(socket,request,expected,timeoutMs=18000){
 }
 async function runMarketScanner(){
  if(marketScannerState.busy||!marketScannerState.running)return;
- marketScannerState.busy=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStart').disabled=true;$('marketScannerBest').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerSummary').textContent='Connecting to Deriv and preparing the 10-market scan…';
- const pair=$('builderStrategy').value||botPair,family=scannerFamilyName(pair),duration=Number($('builderDuration').value)||Number($('botTicks').value)||1;
- $('marketScannerStatus').textContent='CONNECTING';let socket=null,best=null,closest=null,failures=0,evaluated=0,lastFailure='';
+ marketScannerState.busy=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStart').disabled=true;$('marketScannerBest').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerSummary').textContent='Connecting to Deriv and validating preferred Over / Under contracts…';
+ const pair='DIGITOVER',family='Preferred Over / Under',duration=1;
+ $('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
+ let socket=null,best=null,closest=null,failures=0,evaluated=0,lastFailure='',retryAfterScan=false,autoStartAfterScan=false;
  try{
   socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');marketScannerState.socket=socket;
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Connection timed out')),15000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Could not connect to Deriv public market data'))};socket.onclose=()=>{clearTimeout(timer);if(socket.readyState!==WebSocket.OPEN)reject(new Error('Deriv closed the scanner connection'))}});
-  const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols');if(meta.msg_type!=='active_symbols'||!Array.isArray(meta.active_symbols))throw new Error('Deriv did not return the active market list.');const symbols=new Map(meta.active_symbols.map(x=>[x.underlying_symbol||x.symbol,x]));
+  const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols');if(meta.msg_type!=='active_symbols'||!Array.isArray(meta.active_symbols))throw new Error('Deriv did not return the active market list.');
+  const symbols=new Map(meta.active_symbols.map(x=>[x.underlying_symbol||x.symbol,x]));
   for(let offset=0;offset<markets.length;offset+=3){
    if(!marketScannerState.running)break;
    const batch=markets.slice(offset,offset+3);
    $('marketScannerStart').textContent='SCANNING '+Math.min(offset+batch.length,10)+'/10';
    $('marketScannerStatus').textContent='SCANNING '+Math.min(offset+1,10)+'–'+Math.min(offset+batch.length,10)+'/10';
-   $('marketScannerSummary').textContent='Comparing '+batch.map(x=>x[1]).join(', ')+' for '+family+'…';
+   $('marketScannerSummary').textContent='Checking '+batch.map(x=>x[1]).join(', ')+' · walk-forward test + ticker momentum…';
    const results=await Promise.all(batch.map(async([symbol,name])=>{
-    try{
-     const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');
-     if(history.msg_type!=='history'||!Array.isArray(history.history?.prices))throw new Error('No historical ticks returned for '+name);
-     const meta=symbols.get(symbol),result=scannerEvaluate(history.history.prices,meta?.pip_size??meta?.pip??2,pair,duration);
-     return {symbol,name,result};
-    }catch(error){return {symbol,name,error}}
+    try{const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');if(history.msg_type!=='history'||!Array.isArray(history.history?.prices))throw new Error('No historical ticks returned for '+name);const meta=symbols.get(symbol),result=scannerEvaluate(history.history.prices,meta?.pip_size??meta?.pip??2,pair,duration);return {symbol,name,result}}
+    catch(error){return {symbol,name,error}}
    }));
    for(const item of results){
     if(item.error){failures++;lastFailure=item.name+': '+(item.error?.message||String(item.error));continue}
     evaluated++;const result=item.result;
-    if(Number.isFinite(result.edge)&&(!closest||result.edge>closest.edge))closest={symbol:item.symbol,name:item.name,...result};
-    if(result.eligible&&(!best||result.edge>best.edge))best={symbol:item.symbol,name:item.name,...result};
+    if(Number.isFinite(result.score)&&(!closest||result.score>closest.score))closest={symbol:item.symbol,name:item.name,...result};
+    if(result.eligible&&(!best||result.score>best.score))best={symbol:item.symbol,name:item.name,...result};
    }
   }
-  if(marketScannerState.running){$('marketScannerBest').textContent=best?best.name:'NO MARKET';$('marketScannerSummary').textContent=best?best.choice+' · '+(best.observed*100).toFixed(1)+'% observed vs '+(best.baseline*100).toFixed(1)+'% baseline · historical estimate only':(evaluated>0&&closest?'Checked '+evaluated+'/10 markets. Best result: '+closest.name+' · '+closest.choice+' · '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline ('+(closest.edge*100).toFixed(1)+' pp edge). It did not clear the 3.0 pp minimum, so NO MARKET.':(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned. Checked '+evaluated+'/10 markets. Last error: '+(lastFailure||'No qualifying response.')));$('marketScannerStatus').textContent='SCAN COMPLETE'}
+  if(marketScannerState.running){
+   if(best){
+    $('marketScannerBest').textContent=best.name;
+    $('marketScannerSummary').textContent=best.choice+' · validation '+(best.observed*100).toFixed(1)+'% vs '+(best.baseline*100).toFixed(1)+'% baseline · momentum '+(best.momentum>=0?'+':'')+(best.momentum*100).toFixed(1)+' pp. DEMO bot will use this market.';
+    $('marketScannerStatus').textContent='FAVOURABLE MARKET FOUND';
+    $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
+    scannerExecutionSelection={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score};
+    autoStartAfterScan=marketScannerState.autoStart;
+    marketScannerState.autoStart=false;
+   }else{
+    $('marketScannerBest').textContent='NO MARKET';
+    $('marketScannerSummary').textContent=evaluated>0?(closest?'Best checked: '+closest.name+' · '+closest.choice+' · validation '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline. No candidate passed all checks.':'Checked '+evaluated+'/10 markets; none passed validation.'):(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned.');
+    $('marketScannerStatus').textContent='NO MARKET';
+    retryAfterScan=marketScannerState.autoStart;
+   }
+  }
  }catch(error){$('marketScannerBest').textContent='NO MARKET';$('marketScannerSummary').textContent=error.message;$('marketScannerStatus').textContent='SCANNER ERROR'}
- finally{try{socket?.close()}catch{}if(marketScannerState.socket===socket)marketScannerState.socket=null;marketScannerState.busy=false;const stopped=!marketScannerState.running;marketScannerState.running=false;$('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStop').disabled=true;if(stopped)$('marketScannerStatus').textContent='STOPPED'}
+ finally{
+  try{socket?.close()}catch{}if(marketScannerState.socket===socket)marketScannerState.socket=null;
+  marketScannerState.busy=false;marketScannerState.running=false;
+  $('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStop').disabled=true;
+  if(retryAfterScan&&marketScannerState.autoStart){
+   $('marketScannerStatus').textContent='NO MARKET · RETRYING';
+   marketScannerState.retryTimer=setTimeout(()=>{marketScannerState.retryTimer=null;if(marketScannerState.autoStart)startMarketScanner()},15000);
+  }
+  if(autoStartAfterScan){
+   setTimeout(async()=>{if(botRunning||botStartPending)return;subscribe(best.symbol);$('signal').textContent='SCANNER SELECTED '+best.name;$('reason').textContent=best.choice+' passed validation and momentum checks. Premium Bot is switching to the selected market and starting in DEMO mode.';try{await runPremiumBot()}catch(error){$('signal').textContent='BOT START ERROR';$('reason').textContent=error?.message||String(error)}},350);
+  }
+ }
 }
-function startMarketScanner(){if(marketScannerState.running||marketScannerState.busy)return;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').disabled=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerBest').textContent='SCANNING…';$('marketScannerSummary').textContent='Connecting to Deriv and preparing the 10-market scan…';runMarketScanner()}
-function stopMarketScanner(){marketScannerState.running=false;try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStatus').textContent='STOPPING…'}
+function startMarketScanner(){if(marketScannerState.running||marketScannerState.busy)return;marketScannerState.autoStart=true;marketScannerState.running=true;$('marketScannerStop').disabled=false;$('marketScannerStart').disabled=true;$('marketScannerStart').textContent='SCANNING…';$('marketScannerStatus').textContent='SCANNING 0/10';$('marketScannerBest').textContent='SCANNING…';$('marketScannerSummary').textContent='Connecting to Deriv and validating preferred Over / Under contracts…';runMarketScanner()}
+function stopMarketScanner(){marketScannerState.autoStart=false;marketScannerState.running=false;if(marketScannerState.retryTimer){clearTimeout(marketScannerState.retryTimer);marketScannerState.retryTimer=null}try{marketScannerState.socket?.close()}catch{}$('marketScannerStop').disabled=true;$('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStatus').textContent='STOPPING…'}
 
 function initializePremiumBuilder(){
  const market=$('builderMarket');const options=markets.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');market.innerHTML=options;$('botMarket').innerHTML=options;const preferred=$('botMarket').value||'R_50';market.value=markets.some(([value])=>value===preferred)?preferred:'R_50';$('botMarket').value=market.value;const execution=$('builderExecution');execution.append($('botLeft').parentElement,$('botDigitBarrierWrap'),$('botTouchBarrierWrap'));
