@@ -357,7 +357,7 @@ function adaptivePremiumSelection(){
 function applyAdaptiveBotSelection(choice){
  if(!choice)return;
  botSide=choice.sideIndex;
- if(['DIGITOVER','DIGITMATCH'].includes(botPair)&&Number.isInteger(Number(choice.barrier)))$('botBarrier').value=String(choice.barrier);
+ if(['DIGITOVER','DIGITMATCH'].includes(botPair)&&choice.barrier!==null&&choice.barrier!==undefined&&Number.isInteger(Number(choice.barrier)))$('botBarrier').value=String(choice.barrier);
  $('botContract').value=choice.contractType;
  const labels=botNamesFor(botPair);
  $('botLeft').textContent=labels[0];$('botRight').textContent=labels[1];
@@ -919,6 +919,8 @@ function initializePremiumBuilder(){
 
 
 async function runPremiumBot(){
+ const visibleStrategy=$('builderStrategy')?.value;
+ if(visibleStrategy&&visibleStrategy!==botPair){botPair=visibleStrategy;botSide=0;botBarrierMode=['DIGITOVER','DIGITMATCH'].includes(botPair)?'auto':'manual';updateBotBarrierVisibility()}
  if(botRunning||botStartPending){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='Stop the current Premium Bot batch before starting another.';return}
  if(manualBusy){$('signal').textContent='MANUAL ORDER IN PROGRESS';$('reason').textContent='Finish the current Manual request before starting Premium Bot.';return}
  if(selectedAccount!=='demo'){$('signal').textContent='DEMO ACCOUNT REQUIRED';$('reason').textContent='Premium Bot remains DEMO-only while execution is being tested. No live purchase was sent.';return}
@@ -945,7 +947,7 @@ async function runPremiumBot(){
   if(botStopRequested){botStopRequested=false;$('signal').textContent='BOT STOPPED';$('reason').textContent='Start cancelled. No purchase was sent.';return;}
   if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){$('signal').textContent='FEED NOT READY';$('reason').textContent='No fresh ticks arrived for '+market+' within 45 seconds. No purchase was sent. Reconnect the feed and try again.';return;}
  }
- const runs=Number($('runs').value),stake=Number($('botStake').value);
+ const runs=Number($('builderRuns').value||$('runs').value),stake=Number($('builderStake').value||$('botStake').value);$('runs').value=String(runs);$('botStake').value=String(stake);
  normalizeBotDuration();
  let duration=Number($('botTicks').value),contract='',barrier=null,side='';
  const batchId='bot-'+Date.now().toString(36);
@@ -992,8 +994,10 @@ async function runPremiumBot(){
      }
      choice=adaptivePremiumSelection();
      if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
+     const expectedContract=pairType(botPair,choice.sideIndex);
+     if(!expectedContract||choice.contractType!==expectedContract)throw new Error('Strategy safety check blocked a mismatched contract. Selected '+botPair+' but the adaptive engine returned '+choice.contractType+'. No purchase was sent.');
      applyAdaptiveBotSelection(choice);
-     contract=choice.contractType;barrier=choice.barrier;side=choice.label;
+     contract=expectedContract;barrier=choice.barrier;side=choice.label;
      botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
      const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);
      if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
