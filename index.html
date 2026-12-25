@@ -880,9 +880,26 @@ async function runMarketScanner(){
   socket=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');marketScannerState.socket=socket;
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Connection timed out')),15000);socket.onopen=()=>{clearTimeout(timer);resolve()};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Could not connect to Deriv public market data'))};socket.onclose=()=>{clearTimeout(timer);if(socket.readyState!==WebSocket.OPEN)reject(new Error('Deriv closed the scanner connection'))}});
   const meta=await scannerRequest(socket,{active_symbols:'brief'},'active_symbols');if(meta.msg_type!=='active_symbols'||!Array.isArray(meta.active_symbols))throw new Error('Deriv did not return the active market list.');const symbols=new Map(meta.active_symbols.map(x=>[x.underlying_symbol||x.symbol,x]));
-  for(let i=0;i<markets.length;i++){if(!marketScannerState.running)break;const [symbol,name]=markets[i];$('marketScannerStart').textContent='SCANNING '+(i+1)+'/10';$('marketScannerStatus').textContent='SCANNING '+(i+1)+'/10';$('marketScannerSummary').textContent='Checking '+name+' for '+family+'…';
-   try{const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');if(history.msg_type!=='history'||!Array.isArray(history.history?.prices))throw new Error('No historical ticks returned for '+name);const m=symbols.get(symbol),result=scannerEvaluate(history.history.prices,m?.pip_size??m?.pip??2,pair,duration);evaluated++;if(Number.isFinite(result.edge)&&(!closest||result.edge>closest.edge))closest={symbol,name,...result};if(result.eligible&&(!best||result.edge>best.edge))best={symbol,name,...result}}
-   catch(error){failures++;lastFailure=error?.message||String(error)}
+  for(let offset=0;offset<markets.length;offset+=3){
+   if(!marketScannerState.running)break;
+   const batch=markets.slice(offset,offset+3);
+   $('marketScannerStart').textContent='SCANNING '+Math.min(offset+batch.length,10)+'/10';
+   $('marketScannerStatus').textContent='SCANNING '+Math.min(offset+1,10)+'–'+Math.min(offset+batch.length,10)+'/10';
+   $('marketScannerSummary').textContent='Comparing '+batch.map(x=>x[1]).join(', ')+' for '+family+'…';
+   const results=await Promise.all(batch.map(async([symbol,name])=>{
+    try{
+     const history=await scannerRequest(socket,{ticks_history:symbol,count:1000,end:'latest',style:'ticks'},'history');
+     if(history.msg_type!=='history'||!Array.isArray(history.history?.prices))throw new Error('No historical ticks returned for '+name);
+     const meta=symbols.get(symbol),result=scannerEvaluate(history.history.prices,meta?.pip_size??meta?.pip??2,pair,duration);
+     return {symbol,name,result};
+    }catch(error){return {symbol,name,error}}
+   }));
+   for(const item of results){
+    if(item.error){failures++;lastFailure=item.name+': '+(item.error?.message||String(item.error));continue}
+    evaluated++;const result=item.result;
+    if(Number.isFinite(result.edge)&&(!closest||result.edge>closest.edge))closest={symbol:item.symbol,name:item.name,...result};
+    if(result.eligible&&(!best||result.edge>best.edge))best={symbol:item.symbol,name:item.name,...result};
+   }
   }
   if(marketScannerState.running){$('marketScannerBest').textContent=best?best.name:'NO MARKET';$('marketScannerSummary').textContent=best?best.choice+' · '+(best.observed*100).toFixed(1)+'% observed vs '+(best.baseline*100).toFixed(1)+'% baseline · historical estimate only':(evaluated>0&&closest?'Checked '+evaluated+'/10 markets. Best result: '+closest.name+' · '+closest.choice+' · '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline ('+(closest.edge*100).toFixed(1)+' pp edge). It did not clear the 3.0 pp minimum, so NO MARKET.':(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned. Checked '+evaluated+'/10 markets. Last error: '+(lastFailure||'No qualifying response.')));$('marketScannerStatus').textContent='SCAN COMPLETE'}
  }catch(error){$('marketScannerBest').textContent='NO MARKET';$('marketScannerSummary').textContent=error.message;$('marketScannerStatus').textContent='SCANNER ERROR'}
