@@ -290,10 +290,17 @@ function adaptivePremiumSelection(){
  const select=(side,b,edge,label,why)=>{sideIndex=side;barrier=b;contractType=pairType(pair,side);score=edge;method=why;return {sideIndex,barrier,contractType,label,score,method,marketScores:{left:side===0?edge:null,right:side===1?edge:null}}};
  const blendModelEdge=(type,b,edge,base)=>edge;
  if(pair==='DIGITOVER'&&botBarrierMode==='auto'){
+  const candidates=[{side:0,b:2,hit:d=>d>2,base:.70,label:'Over 2'},{side:0,b:3,hit:d=>d>3,base:.60,label:'Over 3'},{side:0,b:4,hit:d=>d>4,base:.50,label:'Over 4'},{side:1,b:7,hit:d=>d<7,base:.70,label:'Under 7'},{side:1,b:8,hit:d=>d<8,base:.80,label:'Under 8'},{side:1,b:9,hit:d=>d<9,base:.90,label:'Under 9'}];
   let best=null;
-  for(let b=0;b<=8;b++){const rate=blendedDigitRate(d=>d>b),base=(9-b)/10,edge=rate-base;if(!best||edge>best.edge)best={side:0,b,edge,label:'Over '+b};}
-  for(let b=1;b<=9;b++){const rate=blendedDigitRate(d=>d<b),base=b/10,edge=rate-base;if(!best||edge>best.edge)best={side:1,b,edge,label:'Under '+b};}
-  return select(best.side,best.b,best.edge,best.label,'live digit frequency · 30/100/200-tick weighting');
+  for(const c of candidates){
+   const probability=blendedDigitRate(c.hit),recent=digitList.slice(-30),prior=digitList.slice(-130,-30);
+   const recentRate=recent.length?recent.filter(c.hit).length/recent.length:probability,priorRate=prior.length?prior.filter(c.hit).length/prior.length:probability;
+   const momentum=recentRate-priorRate,edge=probability-c.base,score=edge+momentum*.20;
+   if(momentum<-.02||score<.02)continue;
+   if(!best||score>best.score)best={...c,edge,score,momentum,probability};
+  }
+  if(!best)return {noTrade:true,sideIndex:0,barrier:2,contractType:pairType(pair,0),label:'WAIT · NO VALIDATED EDGE',score:-1,method:'No preferred barrier passed live probability and momentum checks'};
+  return {...select(best.side,best.b,best.score,best.label,'preferred barriers · weighted live probability + ticker momentum'),estimatedProbability:best.probability,momentum:best.momentum};
  }
  if(pair==='DIGITMATCH'&&botBarrierMode==='auto'){
   let best=null;
@@ -993,6 +1000,7 @@ async function runPremiumBot(){
      socket=await getManualSocket(account);if(botStopRequested)break;
      if(!contractSpecs){$('signal').textContent='CHECKING CONTRACT AVAILABILITY';const info=await socketMessage(socket,{contracts_for:market},'contracts_for');contractSpecs=info.contracts_for?.available||[]}
      choice=adaptivePremiumSelection();if(!choice||!choice.contractType)throw new Error('The adaptive engine could not map this contract family to a Deriv contract.');
+      if(choice.noTrade){$('signal').textContent='WAITING · NO SAFE CANDIDATE';$('reason').textContent='No preferred Over / Under barrier currently passes the live probability and momentum checks. No purchase will be forced; the bot will keep monitoring the selected market.';await new Promise(resolve=>setTimeout(resolve,700));continue}
      const expectedContract=pairType(botPair,choice.sideIndex);if(choice.contractType!==expectedContract)throw new Error('Adaptive strategy mapping mismatch. No purchase was sent.');
      applyAdaptiveBotSelection(choice);contract=choice.contractType;barrier=choice.barrier;side=choice.label;botActiveConfig={contract,barrier,market,side,autoMode:['DIGITOVER','DIGITMATCH'].includes(botPair)&&botBarrierMode==='auto'};
      const selectedSpec=contractSpecs.find(item=>item.contract_type===contract);if(!selectedSpec)throw new Error(contract+' is not available on '+market+'. Deriv returned no matching contract specification.');
