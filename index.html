@@ -916,6 +916,7 @@ async function runMarketScanner(){
   $('marketScannerStart').disabled=false;$('marketScannerStart').textContent='SCAN ALL 10 MARKETS';$('marketScannerStop').disabled=true;
   if(retryAfterScan&&marketScannerState.autoStart){
    $('marketScannerStatus').textContent='NO MARKET · RETRYING';
+   $('marketScannerStart').disabled=true;$('marketScannerStart').textContent='RETRYING…';$('marketScannerStop').disabled=false;
    marketScannerState.retryTimer=setTimeout(()=>{marketScannerState.retryTimer=null;if(marketScannerState.autoStart)startMarketScanner()},15000);
   }
   if(autoStartAfterScan){
