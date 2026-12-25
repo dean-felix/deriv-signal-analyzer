@@ -828,7 +828,6 @@ async function executeMatchesProCandidate(candidate){
 
 function setPremiumBotControlsLocked(locked){for(const id of ['builderMarket','builderStrategy','builderStake','builderDuration','builderTakeProfit','builderStopLoss','botBarrier','botBarrierAuto','botTouchBarrier','botTicks','botStake','runs','botLeft','botRight']){const el=$(id);if(el)el.disabled=locked}for(const id of ['botPairs','botTouchPlus','botTouchMinus']){const el=$(id);if(el)el.querySelectorAll('button').forEach(button=>button.disabled=locked)}}
 
-async 
 const marketScannerState={running:false,busy:false,socket:null,requestId:700000};
 const scannerFamilyName=pair=>({DIGITOVER:'Over / Under',DIGITMATCH:'Matches / Differs',DIGITEVEN:'Even / Odd',CALL:'Rise / Fall',ONLYUP:'Only Ups / Only Downs',TOUCH:'Touch / No Touch',ASIAN:'Asian Up / Asian Down'})[pair]||pair;
 function scannerDigit(price,pip){return Number(Number(price).toFixed(Math.max(0,Math.min(8,Number(pip)||2))).replace('.','').slice(-1))}
