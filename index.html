@@ -271,6 +271,10 @@ function adaptivePremiumSelection(){
  const rows=ticks.slice(-1000).filter(t=>Number.isFinite(Number(t.quote)));
  const prices=rows.map(t=>Number(t.quote)),digitList=rows.map(getDigit),n=rows.length;
  const pair=botPair,duration=Math.max(1,Math.round(Number($('botTicks').value)||1));
+ if(scannerExecutionSelection&&scannerExecutionSelection.market===symbol&&pair==='DIGITOVER'){
+  const pinned=scannerExecutionSelection;
+  return {sideIndex:pinned.sideIndex,barrier:pinned.barrier,contractType:pairType('DIGITOVER',pinned.sideIndex),label:pinned.choice,score:pinned.score,method:'scanner-validated market, barrier and momentum',estimatedProbability:pinned.observed,scannerSelected:true};
+ }
  const weightedRate=(values,test)=>{
   if(!values.length)return .5;
   const recent30=values.slice(-30),recent100=values.slice(-100),recent200=values.slice(-200),older=values.slice(0,Math.max(0,values.length-200));
@@ -899,7 +903,10 @@ async function runMarketScanner(){
     $('marketScannerSummary').textContent=best.choice+' · validation '+(best.observed*100).toFixed(1)+'% vs '+(best.baseline*100).toFixed(1)+'% baseline · momentum '+(best.momentum>=0?'+':'')+(best.momentum*100).toFixed(1)+' pp. DEMO bot will use this market.';
     $('marketScannerStatus').textContent='FAVOURABLE MARKET FOUND';
     $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;$('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
-    scannerExecutionSelection={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score};
+    scannerExecutionSelection={market:best.symbol,barrier:best.barrier,sideIndex:best.sideIndex,choice:best.choice,score:best.score,observed:best.observed,baseline:best.baseline,momentum:best.momentum};
+    $('botBarrier').value=String(best.barrier);
+    $('botBarrierHint').textContent='SCANNER SELECTED · '+best.choice+' · barrier '+best.barrier;
+    updatePairs();
     autoStartAfterScan=marketScannerState.autoStart;
     marketScannerState.autoStart=false;
    }else{
@@ -920,7 +927,19 @@ async function runMarketScanner(){
    marketScannerState.retryTimer=setTimeout(()=>{marketScannerState.retryTimer=null;if(marketScannerState.autoStart)startMarketScanner()},15000);
   }
   if(autoStartAfterScan){
-   setTimeout(async()=>{if(botRunning||botStartPending)return;subscribe(best.symbol);$('signal').textContent='SCANNER SELECTED '+best.name;$('reason').textContent=best.choice+' passed validation and momentum checks. Premium Bot is switching to the selected market and starting in DEMO mode.';try{await runPremiumBot()}catch(error){$('signal').textContent='BOT START ERROR';$('reason').textContent=error?.message||String(error)}},350);
+   setTimeout(async()=>{
+    if(botRunning){$('signal').textContent='BOT ALREADY RUNNING';$('reason').textContent='The current Premium Bot session is active. Stop it before applying a newly scanned market.';return}
+    if(botStartPending){botStopRequested=true;const cancelDeadline=Date.now()+5000;while(botStartPending&&Date.now()<cancelDeadline)await new Promise(resolve=>setTimeout(resolve,50));}
+    if(botStartPending){$('signal').textContent='CANCEL OLD START';$('reason').textContent='The previous market connection did not cancel in time. No new trade was sent.';return}
+    botStopRequested=false;
+    $('builderMarket').value=best.symbol;$('botMarket').value=best.symbol;
+    $('builderStrategy').value='DIGITOVER';botPair='DIGITOVER';botBarrierMode='auto';
+    $('botBarrier').value=String(best.barrier);botSide=best.sideIndex;updatePairs();updateBotBarrierVisibility();
+    subscribe(best.symbol);
+    $('signal').textContent='SCANNER SELECTED · '+best.choice;
+    $('reason').textContent=best.name+' · scanner-validated barrier '+best.barrier+'. Connecting to the selected live market before starting DEMO execution.';
+    try{await runPremiumBot()}catch(error){$('signal').textContent='BOT START ERROR';$('reason').textContent=error?.message||String(error)}
+   },350);
   }
  }
 }
