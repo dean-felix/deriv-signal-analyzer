@@ -1,0 +1,9 @@
+{
+  "appId": "com.deanfelix.derivtradedesk",
+  "appName": "Deriv Trade Desk",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}
