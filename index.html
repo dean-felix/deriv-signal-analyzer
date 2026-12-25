@@ -895,7 +895,7 @@ function scannerRequest(socket,request,expected,timeoutMs=18000){
  });
 }
 function scannerTradePerformance(symbol,barrier){
- const rows=botTradeHistory.filter(t=>t.market===symbol&&t.contract==='DIGITOVER'&&Number(t.barrier)===Number(barrier)&&['won','lost','sold'].includes(t.status)&&Number.isFinite(Number(t.profit))).sort((a,b)=>new Date(a.createdAt||0)-new Date(b.createdAt||0));
+ const rows=botTradeHistory.filter(t=>String(t.market||'').trim().toUpperCase()===String(symbol||'').trim().toUpperCase()&&String(t.contract||'').trim().toUpperCase()==='DIGITOVER'&&Number(t.barrier)===Number(barrier)&&['won','lost','sold'].includes(String(t.status||'').toLowerCase())&&Number.isFinite(Number(t.profit))).sort((a,b)=>new Date(a.createdAt||0)-new Date(b.createdAt||0));
  const sample=rows.slice(-50),n=sample.length;
  if(!n)return {count:0,ready:false,adjustment:0,label:'No settled history'};
  const wins=sample.filter(t=>Number(t.profit)>0).length,net=sample.reduce((sum,t)=>sum+Number(t.profit),0),stake=sample.reduce((sum,t)=>sum+Math.max(0,Number(t.stake)||0),0);
@@ -963,6 +963,7 @@ async function runMarketScanner(){
     }
     marketScannerState.autoStart=false;
    }else{
+    if(botRunning)pendingScannerSelection=null;
     $('marketScannerBest').textContent='NO MARKET';
     $('marketScannerSummary').textContent=evaluated>0?(closest?'Best checked: '+closest.name+' · '+closest.choice+' · validation '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline. No candidate passed all checks.':'Checked '+evaluated+'/10 markets; none passed validation.'):(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned.');
     $('marketScannerStatus').textContent='NO MARKET';
@@ -1036,7 +1037,7 @@ async function runPremiumBot(){
  if(!account){$('signal').textContent=selectedAccount.toUpperCase()+' ACCOUNT NOT FOUND';$('reason').textContent='No '+selectedAccount+' account is available in this Deriv login.';return}
  let market=$('builderMarket').value||$('botMarket').value,stake=Number($('builderStake').value||$('botStake').value);const baseStake=stake;
  const takeProfit=Number($('builderTakeProfit').value),stopLoss=Number($('builderStopLoss').value);
- if(!Number.isFinite(stake)||stake<0.35){$('signal').textContent='INVALID STAKE';$('reason').textContent='Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').';return}
+ if(!Number.isFinite(stake)||stake<0.35||($('botRecoveryMode')?.checked&&stake>5)){$('signal').textContent='INVALID STAKE';$('reason').textContent=$('botRecoveryMode')?.checked&&stake>5?'Recovery mode has a $5 maximum stake. Lower the starting stake to $5 or less.':'Enter a valid Premium Bot stake (minimum 0.35 '+(account.currency||'USD')+').';return}
  if(!Number.isFinite(takeProfit)||takeProfit<=0||!Number.isFinite(stopLoss)||stopLoss<=0){$('signal').textContent='INVALID SESSION LIMIT';$('reason').textContent='Enter a take-profit and stop-loss amount greater than zero.';return}
  normalizeBotDuration();let duration=Number($('botTicks').value),contract='',barrier=null,side='';
  if(!Number.isSafeInteger(duration)||duration<1||duration>100){$('signal').textContent='INVALID DURATION';$('reason').textContent='Enter a whole-number duration from 1 to 100 ticks.';return}
