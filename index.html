@@ -891,8 +891,8 @@ function scannerRequest(socket,request,expected,timeoutMs=18000){
   try{socket.send(JSON.stringify({...request,req_id:id}))}catch(error){cleanup();reject(error)}
  });
 }
-function scannerTradePerformance(symbol,barrier){
- const rows=botTradeHistory.filter(t=>String(t.market||'').trim().toUpperCase()===String(symbol||'').trim().toUpperCase()&&String(t.contract||'').trim().toUpperCase()==='DIGITOVER'&&Number(t.barrier)===Number(barrier)&&['won','lost','sold'].includes(String(t.status||'').toLowerCase())&&Number.isFinite(Number(t.profit))).sort((a,b)=>new Date(a.createdAt||0)-new Date(b.createdAt||0));
+function scannerTradePerformance(symbol,barrier,contract){
+ const rows=botTradeHistory.filter(t=>String(t.market||'').trim().toUpperCase()===String(symbol||'').trim().toUpperCase()&&String(t.contract||'').trim().toUpperCase()===String(contract||'DIGITOVER').trim().toUpperCase()&&Number(t.barrier)===Number(barrier)&&['won','lost','sold'].includes(String(t.status||'').toLowerCase())&&Number.isFinite(Number(t.profit))).sort((a,b)=>new Date(a.createdAt||0)-new Date(b.createdAt||0));
  const sample=rows.slice(-50),n=sample.length;
  if(!n)return {count:0,ready:false,adjustment:0,label:'No settled history'};
  const wins=sample.filter(t=>Number(t.profit)>0).length,net=sample.reduce((sum,t)=>sum+Number(t.profit),0),stake=sample.reduce((sum,t)=>sum+Math.max(0,Number(t.stake)||0),0);
@@ -905,7 +905,7 @@ function scannerTradePerformance(symbol,barrier){
  return {count:n,ready:true,adjustment,net,winRate,profitFactor,losingStreak,label:(net>=0?'+':'')+net.toFixed(2)+' net · '+(winRate*100).toFixed(0)+'% wins · '+n+' trades'};
 }
 function scannerApplyTradeLearning(candidate){
- const performance=scannerTradePerformance(candidate.symbol,candidate.barrier);
+ const contract=candidate.sideIndex===1?'DIGITUNDER':'DIGITOVER';const performance=scannerTradePerformance(candidate.symbol,candidate.barrier,contract);
  return {...candidate,liveScore:candidate.score,tradePerformance:performance,score:candidate.score+performance.adjustment};
 }
 async function runMarketScanner(){
