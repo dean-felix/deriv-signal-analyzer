@@ -296,12 +296,12 @@ function adaptivePremiumSelection(){
  const select=(side,b,edge,label,why)=>{sideIndex=side;barrier=b;contractType=pairType(pair,side);score=edge;method=why;return {sideIndex,barrier,contractType,label,score,method,marketScores:{left:side===0?edge:null,right:side===1?edge:null}}};
  const blendModelEdge=(type,b,edge,base)=>edge;
  if(pair==='DIGITOVER'&&botBarrierMode==='auto'){
-  const candidates=[{side:0,b:2,hit:d=>d>2,base:.70,label:'Over 2'},{side:0,b:3,hit:d=>d>3,base:.60,label:'Over 3'},{side:0,b:4,hit:d=>d>4,base:.50,label:'Over 4'},{side:1,b:7,hit:d=>d<7,base:.70,label:'Under 7'},{side:1,b:8,hit:d=>d<8,base:.80,label:'Under 8'},{side:1,b:9,hit:d=>d<9,base:.90,label:'Under 9'}];
+  const candidates=[...Array.from({length:9},(_,b)=>({side:0,b,hit:d=>d>b,base:(9-b)/10,label:'Over '+b})),...Array.from({length:9},(_,i)=>{const b=i+1;return {side:1,b,hit:d=>d<b,base:b/10,label:'Under '+b}})];
   let best=null;
   for(const c of candidates){
    const probability=blendedDigitRate(c.hit),recent=digitList.slice(-30),prior=digitList.slice(-130,-30);
    const recentRate=recent.length?recent.filter(c.hit).length/recent.length:probability,priorRate=prior.length?prior.filter(c.hit).length/prior.length:probability;
-   const momentum=recentRate-priorRate,edge=probability-c.base,score=edge+momentum*.20;
+   const momentum=recentRate-priorRate,edge=probability-c.base;const upperShare=a=>a.length?a.filter(d=>d>=5).length/a.length:.5;const regionMomentum=upperShare(digitList.slice(-30))-upperShare(digitList.slice(-130,-30));const regionSupport=c.side===0?regionMomentum:-regionMomentum;const score=edge+momentum*.20+regionSupport*.03;
    if(edge<=0||momentum<-.02)continue;
    if(!best||score>best.score)best={...c,edge,score,momentum,probability};
   }
@@ -870,12 +870,12 @@ function scannerEvaluate(prices,pip,pair,duration){
  if(n<500)return {eligible:false,reason:'Insufficient history'};
  const digits=clean.map(v=>scannerDigit(v,pip)),split=Math.floor(digits.length*.70),train=digits.slice(0,split),test=digits.slice(split);
  if(train.length<300||test.length<150)return {eligible:false,reason:'Insufficient validation sample'};
- const candidates=[{choice:'Over 2',barrier:2,sideIndex:0,hit:d=>d>2,baseline:.70},{choice:'Over 3',barrier:3,sideIndex:0,hit:d=>d>3,baseline:.60},{choice:'Over 4',barrier:4,sideIndex:0,hit:d=>d>4,baseline:.50},{choice:'Under 7',barrier:7,sideIndex:1,hit:d=>d<7,baseline:.70},{choice:'Under 8',barrier:8,sideIndex:1,hit:d=>d<8,baseline:.80},{choice:'Under 9',barrier:9,sideIndex:1,hit:d=>d<9,baseline:.90}];
+ const candidates=[...Array.from({length:9},(_,barrier)=>({choice:'Over '+barrier,barrier,sideIndex:0,hit:d=>d>barrier,baseline:(9-barrier)/10})),...Array.from({length:9},(_,i)=>{const barrier=i+1;return {choice:'Under '+barrier,barrier,sideIndex:1,hit:d=>d<barrier,baseline:barrier/10}})];
  const rate=(a,fn)=>a.filter(fn).length/a.length;
  let best=null;
  for(const c of candidates){
   const trainRate=rate(train,c.hit),observed=rate(test,c.hit),prior=rate(test.slice(0,Math.max(1,test.length-30)),c.hit),recent=rate(test.slice(-30),c.hit);
-  const trainEdge=trainRate-c.baseline,edge=observed-c.baseline,momentum=recent-prior,score=edge+momentum*.20;
+  const trainEdge=trainRate-c.baseline,edge=observed-c.baseline,momentum=recent-prior;const upperShare=a=>a.length?a.filter(d=>d>=5).length/a.length:.5;const regionMomentum=upperShare(digits.slice(-30))-upperShare(digits.slice(-130,-30));const regionSupport=c.sideIndex===0?regionMomentum:-regionMomentum;const score=edge+momentum*.20+regionSupport*.03;
   if(trainEdge<.01||edge<.01||momentum<-.02)continue;
   if(!best||score>best.score)best={...c,observed,baseline:c.baseline,trainRate,trainEdge,edge,momentum,score};
  }
@@ -1072,7 +1072,7 @@ async function runPremiumBot(){
   if(!live||symbol!==market||!feedReadyForTrading()||!ticks.length){$('signal').textContent='FEED NOT READY';$('reason').textContent='No fresh ticks arrived for '+market+' within 45 seconds. No purchase was sent. Reconnect the feed and try again.';return}
  }
  botSessionProfit=0;botSessionCurrency=account.currency||'USD';botSessionStopReason='';let peakSessionProfit=0,protectedSessionProfit=0;$('builderSessionPL').textContent=botSessionCurrency+' 0.00';$('builderSessionPL').style.color='var(--g)';$('botStake').value=String(stake);
- botRunning=true;botStopRequested=false;setPremiumBotControlsLocked(true);if(scannerExecutionSelection&&marketScannerState.backgroundEnabled&&!marketScannerState.backgroundTimer){marketScannerState.backgroundTimer=setTimeout(()=>{marketScannerState.backgroundTimer=null;if(botRunning&&!botStopRequested&&!marketScannerState.running){marketScannerState.running=true;runMarketScanner()}},30000)}$('botToggle').disabled=true;$('botToggle').textContent='BOT RUNNING';$('botStop').disabled=false;$('botStop').textContent='STOP BOT';
+ botRunning=true;botStopRequested=false;setPremiumBotControlsLocked(true);if(!marketScannerState.backgroundEnabled){marketScannerState.backgroundEnabled=true;marketScannerState.autoStart=false}if(!marketScannerState.running&&!marketScannerState.busy){marketScannerState.running=true;runMarketScanner()}if(scannerExecutionSelection&&marketScannerState.backgroundEnabled&&!marketScannerState.backgroundTimer){marketScannerState.backgroundTimer=setTimeout(()=>{marketScannerState.backgroundTimer=null;if(botRunning&&!botStopRequested&&!marketScannerState.running){marketScannerState.running=true;runMarketScanner()}},30000)}$('botToggle').disabled=true;$('botToggle').textContent='BOT RUNNING';$('botStop').disabled=false;$('botStop').textContent='STOP BOT';
  $('botDrawer').classList.remove('hidden');$('drawer').classList.add('hidden');
  const batchId='bot-'+Date.now().toString(36);let socket=null,contractSpecs=null,completedRuns=0,run=0,pendingMarketSelection=null;
  try{
@@ -1080,6 +1080,7 @@ async function runPremiumBot(){
    run++;let bought=null,choice=null,proposal=null,ask=NaN,payout=NaN;
    try{
     while(!botStopRequested&&!bought){
+     if(pendingScannerSelection?.confirmed&&!bought){const next=pendingScannerSelection;pendingScannerSelection=null;market=next.market;scannerExecutionSelection=next;botPair='DIGITOVER';botBarrierMode='auto';$('builderMarket').value=market;$('botMarket').value=market;$('builderStrategy').value='DIGITOVER';$('botBarrier').value=String(next.barrier);$('botBarrierHint').textContent='SCANNER SELECTED · '+next.choice+' · switched while no contract was open';updatePairs();contractSpecs=null;if(symbol!==market||!feedReadyForTrading()){subscribe(market);$('signal').textContent='SWITCHING TO BETTER MARKET';$('reason').textContent='No contract is open. The scanner confirmed '+next.choice+' on '+market+'. Connecting before the next quote.';await new Promise(resolve=>setTimeout(resolve,250));continue}}
      if(symbol!==market||!feedReadyForTrading()||!ticks.length){if(symbol!==market)subscribe(market);$('signal').textContent='FEED INTERRUPTED';$('reason').textContent='Session paused because live market data is unavailable. Automatic reconnect is active.';await new Promise(resolve=>setTimeout(resolve,500));continue}
      $('signal').textContent='ANALYSING LIVE TICKS';$('reason').textContent='Selecting the strongest side for '+botPair+' from the latest live market history.';
      socket=await getManualSocket(account);if(botStopRequested)break;
