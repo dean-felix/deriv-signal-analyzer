@@ -95,7 +95,7 @@ Bun.serve<{upstream:WebSocket|null;pending:any[]}>({
         const tr=await fetch(AUTH_BASE+"/oauth2/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:form.toString()});
         const body=await tr.json().catch(()=>({})) as any;
         if(!tr.ok||typeof body.access_token!=="string")return Response.redirect(FRONTEND_HOME+"#deriv_auth_error=token_exchange_failed",302);
-        const sessionId=randomToken(32),expiresIn=Math.min(Number(body.expires_in)||3600,3600);
+        const sessionId=randomToken(32),expiresIn=Math.max(1,Number(body.expires_in)||3600);
         sessions.set(sessionId,{accessToken:body.access_token,expiresAt:Date.now()+expiresIn*1000});
         return Response.redirect(FRONTEND_HOME+"#deriv_session="+sessionId,302);
       }catch{return Response.redirect(FRONTEND_HOME+"#deriv_auth_error=callback_failed",302);}
