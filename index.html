@@ -549,8 +549,27 @@ $('manualSignal').textContent='Requesting live Deriv price…';const quoteMessag
 $('manualSignal').textContent='Sending order to Deriv…';const entryDigit=ticks.length?getDigit(ticks[ticks.length-1]):null;const bought=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');const contractId=bought.buy?.contract_id;if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check your Deriv account before retrying.');const buyPrice=Number(bought.buy.buy_price??ask);manualEntryDigit=entryDigit;renderDigits();$('manualSignal').textContent='ORDER OPEN · '+selectedAccount.toUpperCase()+' · Contract '+contractId;
 addManualTradeHistory({contractId:String(contractId),account:selectedAccount.toUpperCase(),accountMode:selectedAccount.toUpperCase(),market,side,contract,stake,currency:account.currency||'USD',duration,entryDigit,status:'open',profit:null,buyPrice,createdAt:new Date().toISOString()});
 showTradeToast('TRADE OPEN · '+side+' · '+market,'open');
-socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract').then(()=>{}).catch(()=>{});
-const settlement=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{cleanup();resolve(null)},120000);const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onContract)};const onContract=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;const c=m.proposal_open_contract;if(c.contract_id!==contractId)return;if(c.is_sold||c.status==='sold'||c.status==='won'||c.status==='lost'){cleanup();resolve(c)}};socket.addEventListener('message',onContract)});
+let resolveManualSettlement,manualSettlementDone=false,manualPolling=false,manualPollTimer=null,manualSettlementTimer=null;
+const isManualContractFinal=c=>!!c&&String(c.contract_id)===String(contractId)&&(Number(c.is_sold)===1||Number(c.is_expired)===1||['sold','won','lost','cancelled'].includes(String(c.status||'').toLowerCase()));
+const settlementPromise=new Promise(resolve=>{
+ const finish=c=>{if(manualSettlementDone)return;manualSettlementDone=true;clearTimeout(manualSettlementTimer);if(manualPollTimer)clearInterval(manualPollTimer);socket.removeEventListener('message',onContract);resolve(c)};
+ resolveManualSettlement=finish;
+ manualSettlementTimer=setTimeout(()=>finish(null),120000);
+ const onContract=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;const c=m.proposal_open_contract;if(isManualContractFinal(c))finish(c)};
+ socket.addEventListener('message',onContract);
+});
+const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');
+const subscriptionId=subscription.subscription?.id;
+if(isManualContractFinal(subscription.proposal_open_contract))resolveManualSettlement(subscription.proposal_open_contract);
+if(!manualSettlementDone)manualPollTimer=setInterval(async()=>{
+ if(manualSettlementDone||manualPolling||socket.readyState!==WebSocket.OPEN)return;
+ manualPolling=true;
+ try{const snapshot=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId},'proposal_open_contract');if(isManualContractFinal(snapshot.proposal_open_contract))resolveManualSettlement(snapshot.proposal_open_contract)}
+ catch(error){console.warn('Manual trade settlement check:',error.message)}
+ finally{manualPolling=false}
+},2000);
+const settlement=await settlementPromise;
+if(subscriptionId&&socket.readyState===WebSocket.OPEN){try{socket.send(JSON.stringify({forget:subscriptionId,req_id:++req}))}catch{}}
 if(settlement){const profit=Number(settlement.profit||0),status=settlement.status|| (profit>=0?'won':'lost');$('manualSignal').textContent='SETTLED · '+status.toUpperCase()+' · '+(profit>=0?'+':'')+profit.toFixed(2)+' '+account.currency;updateManualTradeHistory(contractId,{status:profit>=0?'won':'lost',profit});showTradeToast((profit>=0?'PROFIT ':'LOSS ')+(profit>=0?'+':'')+profit.toFixed(2)+' '+account.currency,profit>=0?'profit':'loss');await loadDerivAccounts()}else{$('manualSignal').textContent='Contract '+contractId+' placed · settlement is still pending. Check Trade results.'}
 }catch(e){$('manualSignal').textContent='ORDER ERROR · '+e.message;alert(e.message)}finally{manualBusy=false;['manualOver','manualUnder'].forEach(id=>$(id).disabled=false)}}
 
