@@ -681,9 +681,9 @@ function renderBotTradeHistory(){
   ...chartTradeHistory.map(t=>({...t,source:'CHART',accountMode:t.accountMode||'DEMO',label:t.side+' · '+(t.contract||'CHART')}))
  ].sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));
  if(!rows.length){host.textContent='No trades yet. Manual, Chart and Premium Bot results will appear here.';return}
- const open=rows.filter(t=>t.status==='open').length,settled=rows.filter(t=>t.status==='won'||t.status==='lost'),net=settled.reduce((sum,t)=>sum+Number(t.profit||0),0);const tradeCount=rows.filter(t=>t.status!=='error'&&t.contractId&&t.contractId!=='—').length;
- host.innerHTML='<div class="bot-history-summary"><span>Trades <b>'+tradeCount+'</b></span><span>Open <b>'+open+'</b></span><span>Total settled P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span></div><div class="history-list">'+rows.map(t=>{
-  const done=t.status==='won'||t.status==='lost',profit=Number(t.profit||0),cls=profit>0?'positive':profit<0?'negative':'',result=done?(profit>0?'PROFIT':profit<0?'LOSS':'BREAK EVEN'):t.status==='open'?'OPEN':String(t.status||'PENDING').toUpperCase(),value=done?('P/L '+(profit>=0?'+':'')+profit.toFixed(2)+' '+escapeHistoryText(t.currency||'')):(t.status==='open'?'Awaiting settlement':escapeHistoryText(t.message||'')),stake=Number(t.stake||0),duration=t.duration??'—';
+ const open=rows.filter(t=>t.status==='open').length,settled=rows.filter(t=>['won','lost','sold'].includes(String(t.status||'').toLowerCase())),net=settled.reduce((sum,t)=>sum+Number(t.profit||0),0);const tradeCount=rows.filter(t=>t.status!=='error'&&t.contractId&&t.contractId!=='—').length;
+ host.innerHTML='<div class="bot-history-summary"><span>Trades <b>'+tradeCount+'</b></span><span>Open <b>'+open+'</b></span><span>All tools P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span></div><div class="history-list">'+rows.map(t=>{
+  const done=['won','lost','sold'].includes(String(t.status||'').toLowerCase()),profit=Number(t.profit||0),cls=profit>0?'positive':profit<0?'negative':'',result=done?(profit>0?'PROFIT':profit<0?'LOSS':'BREAK EVEN'):t.status==='open'?'OPEN':String(t.status||'PENDING').toUpperCase(),value=done?('P/L '+(profit>=0?'+':'')+profit.toFixed(2)+' '+escapeHistoryText(t.currency||'')):(t.status==='open'?'Awaiting settlement':escapeHistoryText(t.message||'')),stake=Number(t.stake||0),duration=t.duration??'—';
   return '<article class="history-item '+(t.status==='open'?'bot-run-open':t.status==='error'?'bot-run-error':'')+'"><div class="history-top"><span>'+escapeHistoryText(t.source)+' · '+escapeHistoryText(t.label)+'</span><span class="history-profit '+(done?cls:'')+'">'+result+(value?' · '+value:'')+'</span></div><div class="history-meta">'+escapeHistoryText(t.market||'—')+' · '+escapeHistoryText(t.accountMode||'—')+' · Stake '+escapeHistoryText(t.currency||'')+' '+stake.toFixed(2)+' · '+escapeHistoryText(duration)+' tick(s)<br>Contract '+escapeHistoryText(t.contractId||'—')+' · '+new Date(t.createdAt||Date.now()).toLocaleString()+'</div></article>'
  }).join('')+'</div>';
 }
@@ -693,7 +693,7 @@ function renderBotPerformanceTracker(){
  const settled=botTradeHistory.filter(t=>['won','lost','sold'].includes(t.status)&&Number.isFinite(Number(t.profit)));
  const wins=settled.filter(t=>Number(t.profit)>0).length,losses=settled.filter(t=>Number(t.profit)<0).length,flats=settled.length-wins-losses,net=settled.reduce((sum,t)=>sum+Number(t.profit),0);
  countHost.textContent=settled.length+' SETTLED';
- overview.innerHTML='<span>Wins <b>'+wins+'</b></span><span>Losses <b>'+losses+'</b></span><span>Break-even <b>'+flats+'</b></span><span>Net P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span>';
+ const sessionNet=Number(botSessionProfit)||0;overview.innerHTML='<span>Wins <b>'+wins+'</b></span><span>Losses <b>'+losses+'</b></span><span>Break-even <b>'+flats+'</b></span><span>Current session <b class="'+(sessionNet>=0?'positive':'negative')+'">'+(sessionNet>=0?'+':'')+sessionNet.toFixed(2)+'</b></span><span>Lifetime Bot P/L <b class="'+(net>=0?'positive':'negative')+'">'+(net>=0?'+':'')+net.toFixed(2)+'</b></span>';
  if(!settled.length){host.innerHTML='<p class="note">No settled Premium Bot trades yet. Real results will appear here automatically.</p>';return}
  const groups=new Map();
  settled.forEach(t=>{
@@ -981,9 +981,9 @@ async function runMarketScanner(){
     marketScannerState.autoStart=false;
    }else{
     if(botRunning)pendingScannerSelection=null;
-    $('marketScannerBest').textContent='NO MARKET';
-    $('marketScannerSummary').textContent=evaluated>0?(closest?'Best checked: '+closest.name+' · '+closest.choice+' · validation '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline. No candidate passed all checks.':'Checked '+evaluated+'/10 markets; none passed validation.'):(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned.');
-    $('marketScannerStatus').textContent='NO MARKET';
+    $('marketScannerBest').textContent=evaluated>0?'NO VALIDATED SETUP':'DATA UNAVAILABLE';
+    $('marketScannerSummary').textContent=evaluated>0?(closest?'Best checked: '+closest.name+' · '+closest.choice+' · validation '+(closest.observed*100).toFixed(1)+'% vs '+(closest.baseline*100).toFixed(1)+'% baseline. No candidate passed all checks; the markets may still be tradable manually or by the selected-market Bot.':'Checked '+evaluated+'/10 markets; none passed validation.'):(failures===10?'Market data unavailable on all 10 markets. Last error: '+lastFailure:'No eligible market data returned; scanner could not validate enough markets.');
+    $('marketScannerStatus').textContent=evaluated>0?'NO VALIDATED SETUP':'DATA UNAVAILABLE';
     retryAfterScan=marketScannerState.autoStart;
    }
   }
