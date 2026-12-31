@@ -1121,7 +1121,7 @@ async function runPremiumBot(){
      const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');
      const subscriptionId=subscription.subscription?.id;
      if(isFinalContract(subscription.proposal_open_contract))resolveSettlement(subscription.proposal_open_contract);
-     settlementPollTimer=setInterval(async()=>{
+     if(!settlementDone)settlementPollTimer=setInterval(async()=>{
       if(settlementDone||pollingSettlement||socket.readyState!==WebSocket.OPEN)return;
       pollingSettlement=true;
       try{const snapshot=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId},'proposal_open_contract');if(isFinalContract(snapshot.proposal_open_contract))resolveSettlement(snapshot.proposal_open_contract)}
