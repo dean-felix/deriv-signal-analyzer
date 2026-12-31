@@ -1109,8 +1109,26 @@ async function runPremiumBot(){
      const result=await socketMessage(socket,{buy:proposal.id,price:ask},'buy');const contractId=result.buy?.contract_id;if(!contractId)throw new Error('Deriv did not confirm a contract ID. Check Transactions before retrying.');bought=result;
      addBotTradeHistory({contractId:String(contractId),batchId,run,account:account.account_id,accountMode:selectedAccount.toUpperCase(),market,side,contract,barrier:['DIGITOVER','DIGITUNDER','DIGITMATCH','DIGITDIFF'].includes(contract)?barrier:(contract==='ONETOUCH'||contract==='NOTOUCH'?barrier:null),stake:tradeStake,currency:account.currency||'USD',duration,status:'open',profit:null,buyPrice:Number(result.buy.buy_price??ask),payout,createdAt:new Date().toISOString()});
      completedRuns++;$('signal').textContent='TRADE OPEN · #'+run;$('reason').textContent=side+' · '+market+' · contract '+contractId+' · waiting for settlement.';
-     const settlementPromise=new Promise(resolve=>{const timer=setTimeout(()=>{cleanup();resolve(null)},120000);const cleanup=()=>{clearTimeout(timer);socket.removeEventListener('message',onContract)};const onContract=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;const c=m.proposal_open_contract;if(String(c.contract_id)===String(contractId)&&(c.is_sold||c.status==='sold'||c.status==='won'||c.status==='lost')){cleanup();resolve(c)}};socket.addEventListener('message',onContract)});
-     const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');const subscriptionId=subscription.subscription?.id,settled=await settlementPromise;
+     let resolveSettlement,settlementDone=false,pollingSettlement=false,settlementPollTimer=null;
+     const isFinalContract=c=>!!c&&String(c.contract_id)===String(contractId)&&(Number(c.is_sold)===1||Number(c.is_expired)===1||['sold','won','lost','cancelled'].includes(String(c.status||'').toLowerCase()));
+     const settlementPromise=new Promise(resolve=>{
+      const finish=c=>{if(settlementDone)return;settlementDone=true;clearTimeout(settlementTimer);if(settlementPollTimer)clearInterval(settlementPollTimer);socket.removeEventListener('message',onContract);resolve(c)};
+      resolveSettlement=finish;
+      const settlementTimer=setTimeout(()=>finish(null),120000);
+      const onContract=e=>{let m;try{m=JSON.parse(e.data)}catch{return}if(m.msg_type!=='proposal_open_contract'||!m.proposal_open_contract)return;const c=m.proposal_open_contract;if(isFinalContract(c))finish(c)};
+      socket.addEventListener('message',onContract);
+     });
+     const subscription=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId,subscribe:1},'proposal_open_contract');
+     const subscriptionId=subscription.subscription?.id;
+     if(isFinalContract(subscription.proposal_open_contract))resolveSettlement(subscription.proposal_open_contract);
+     settlementPollTimer=setInterval(async()=>{
+      if(settlementDone||pollingSettlement||socket.readyState!==WebSocket.OPEN)return;
+      pollingSettlement=true;
+      try{const snapshot=await socketMessage(socket,{proposal_open_contract:1,contract_id:contractId},'proposal_open_contract');if(isFinalContract(snapshot.proposal_open_contract))resolveSettlement(snapshot.proposal_open_contract)}
+      catch(error){console.warn('Premium Bot settlement status check:',error.message)}
+      finally{pollingSettlement=false}
+     },2000);
+     const settled=await settlementPromise;
      if(subscriptionId&&socket.readyState===WebSocket.OPEN){try{socket.send(JSON.stringify({forget:subscriptionId,req_id:++req}))}catch{}}
      if(settled){
       const profit=Number(settled.profit);if(!Number.isFinite(profit))throw new Error('Deriv settlement did not contain a valid net profit value.');
